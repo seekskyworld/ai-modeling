@@ -40,6 +40,14 @@ const pricing = {
   ...reviewedPrices,
   reviewed_at: '2025-12-31T00:00:00Z',
   expires_at: '2026-01-03T00:00:00Z',
+  scoped_reviews: {
+    studio_h35: {
+      ...reviewedPrices.scoped_reviews!.studio_h35!,
+      source: 'Synthetic H3.5 review for release readiness',
+      reviewed_at: '2025-12-31T00:00:00Z',
+      expires_at: '2026-01-03T00:00:00Z',
+    },
+  },
 };
 const input = {
   version: '0.1.0',
@@ -159,6 +167,21 @@ test('release readiness distinguishes source checks, three-platform evidence and
   assert.equal(short.blockers[0]?.code, 'PRICING_REFRESH_REQUIRED');
   assert.equal(short.pricing.expires_at, '2026-01-01T23:59:59Z');
   assert.equal(short.pricing.evidence_verified_online, false);
+  const partial = assessReadiness({
+    ...input,
+    pricing: {
+      ...pricing,
+      scoped_reviews: {
+        studio_h35: {
+          ...pricing.scoped_reviews.studio_h35,
+          expires_at: '2025-12-31T12:00:00Z',
+        },
+      },
+    },
+  });
+  assert.equal(partial.ready, false);
+  assert.equal(partial.pricing.overall_state, 'partial');
+  assert.ok(partial.blockers.some((item) => item.code === 'PRICING_REFRESH_REQUIRED'));
   const absent = assessReadiness({
     ...input,
     repository: undefined,

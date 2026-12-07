@@ -18,7 +18,11 @@ import type { StudioGateway } from '../studio/api/gateway.ts';
 import { variableCanvasOperations } from '../studio/contracts/canvas-agent.ts';
 import { motionPresetSchema, listMotionPresets } from '../studio/contracts/motion-presets.ts';
 import { existingArtifactSchema } from '../studio/api/existing-artifact.ts';
-import { downloadAccountArtifact } from './artifacts/library-download.ts';
+import {
+  downloadAccountArtifact,
+  downloadAccountArtifacts,
+  existingArtifactBatchSchema,
+} from './artifacts/library-download.ts';
 import { localOperations, runLocal } from './local/operations.ts';
 import { operationDescriptions } from './core/operation-descriptions.ts';
 import { exportFrontend, frontendExportSchema, frontendExportDescription } from './core/frontend-export.ts';
@@ -26,12 +30,11 @@ import { runtimeTools } from './runtime/tools.ts';
 import { authenticationTools } from './auth/tools.ts';
 import { toolApplication, type Dependency } from './tool-dependencies.ts';
 import { assetsListSchema, listAssets } from './assets/list.ts';
+import { assetGroupTools } from './assets/groups.ts';
+import { listTaskJobs, taskGroupTools, taskListSchema } from './core/task-groups.ts';
+import { isUnquotedOperation } from '../studio/contracts/unquoted-pricing.ts';
 
 const operations = z.enum(Object.keys(operationSchemas) as [Operation, ...Operation[]]);
-const pagination = {
-  limit: z.number().int().min(1).max(100).default(20),
-  offset: z.number().int().min(0).max(1000000).default(0),
-};
 export interface ToolSpec {
   name: string;
   description: string;
@@ -85,6 +88,15 @@ export function toolRegistry(
         await downloadAccountArtifact(context.studio.client as StudioGateway['client'], context.service, x),
     },
     {
+      name: 'ai_modeling_asset_download_batch',
+      description:
+        'Download exact existing Studio or Canvas assets using the webpage asset-page batch-export behavior. This is a local bounded fan-out of independent verified downloads; it creates no generation or export task and never overwrites files.',
+      schema: existingArtifactBatchSchema,
+      readOnly: false,
+      run: async (x) =>
+        await downloadAccountArtifacts(context.studio.client as StudioGateway['client'], context.service, x),
+    },
+    {
       name: 'ai_modeling_motion_presets',
       description:
         'List Studio preset animation identifiers by skeleton and category. Uses a dated local catalogue; no login required.',
@@ -136,20 +148,26 @@ export function toolRegistry(
       readOnly: true,
       run: async (x) => await listAssets(context.studio, x),
     },
+    ...assetGroupTools(
+      () => context.service,
+      () => context.studio,
+    ),
+    ...taskGroupTools(() => context.service),
     {
       name: 'ai_modeling_quote',
       description:
-        'Estimate credits before discounts from reviewed current evidence. Unknown prices block submission. Estimates are not an upstream spending cap.',
+        'Estimate credits before discounts from reviewed current evidence. Unknown prices block submission except for explicitly accepted unquoted operations named by a current reviewed snapshot. Estimates are not an upstream spending cap.',
       schema: z.object({ operation: operations, parameters: z.record(z.string(), z.unknown()) }).strict(),
       readOnly: true,
       run: async (x) => await context.service.quote(x.operation as Operation, x.parameters),
     },
     {
       name: 'ai_modeling_jobs_list',
-      description: 'List persistent local jobs for the current verified account.',
-      schema: z.object(pagination).strict(),
+      description:
+        'List persistent local jobs for the current verified account. Optional local character-group, operation and effective-status filters apply before pagination (up to 5000 retained tasks). Ordinary pagination has no group-scan limit; no remote request or credits.',
+      schema: taskListSchema,
       readOnly: true,
-      run: async (x) => context.service.list(Number(x.limit), Number(x.offset)),
+      run: async (x) => await listTaskJobs(context.service, x),
     },
     {
       name: 'ai_modeling_job_get',
@@ -260,9 +278,16 @@ function nativeOperationTool(operation: Operation, context: ReturnType<typeof to
     name: names[operation] ?? `ai_modeling_${operation}`,
     description: `${operationDescriptions[operation]}. Uses your Studio account and a stable request_id. Reuse returns the original job; changed input conflicts; outcome_unknown must never be blindly retried.`,
     schema:
-      variableCanvasOperations.has(operation) || operation === 'refine_submit'
+      variableCanvasOperations.has(operation) ||
+      operation === 'canvas_node_stop' ||
+      operation === 'refine_submit'
         ? z.object({ request_id: id, parameters: operationSchemas[operation] }).strict()
-        : submissionSchema.extend({ parameters: operationSchemas[operation] }),
+        : isUnquotedOperation(operation)
+          ? submissionSchema.extend({
+              max_estimated_credits: submissionSchema.shape.max_estimated_credits.optional(),
+              parameters: operationSchemas[operation],
+            })
+          : submissionSchema.extend({ parameters: operationSchemas[operation] }),
     readOnly: false,
     run: async (x) => await submitOperation(context.service, context.studio, operation, x),
   };
@@ -283,7 +308,9 @@ async function submitOperation(
     if (plan.steps.length > 1) {
       const result = await executePlan({ service, studio } as Application, plan, {
         requestId: text(input.request_id),
-        maxCredits: Number(input.max_estimated_credits ?? 0),
+        ...(input.max_estimated_credits === undefined
+          ? {}
+          : { maxCredits: Number(input.max_estimated_credits) }),
         wait: true,
         download: false,
         timeout: 180,
@@ -299,7 +326,9 @@ async function submitOperation(
     operation,
     text(input.request_id),
     parameters,
-    Number(input.max_estimated_credits ?? 0),
+    input.max_estimated_credits === undefined && isUnquotedOperation(operation)
+      ? undefined
+      : Number(input.max_estimated_credits ?? 0),
   );
 }
 export async function callTool(

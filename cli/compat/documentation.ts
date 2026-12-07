@@ -57,12 +57,8 @@ export async function bundledDocs(program: Command, rawTopic = ''): Promise<stri
     ['README', 'README'],
     ['usage', 'usage'],
     ['commands', 'commands'],
-    ['compatibility', 'compatibility'],
     ['development', 'development'],
-    // Keep previously supported CLI topics after consolidating the Markdown files.
     ['agent-guide', 'usage'],
-    ['cli-compatibility', 'compatibility'],
-    ['web-coverage', 'compatibility'],
     ['verification', 'development'],
     ['design', 'development'],
   ]);

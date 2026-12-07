@@ -1,4 +1,75 @@
 /** 官方 tripo-cli 0.11.2 的公开 MCP schema 快照（MIT）；说明已按 Studio 后端修订，见 THIRD_PARTY_NOTICES.md。 */
+const generationModelDescription =
+  'P2-20260801 (P2, P2.0, tripo-p2) remains the default 3D model. Explicit H3.5 uses v3.5-20261108 (tripo-v3.5, v3.5, H3.5): standard geometry defaults to 2000000 faces, detailed to 5000000, with a 20000-face minimum and no quad topology. H3.1 uses v3.1-20260211; P1-20260311 selects P1, while H3.0/H2.5 remain available explicitly. Full version IDs and short names are accepted. An explicit model wins; prompt and parameters never select a different model. Pass the confirmed model from ai_modeling_plan to generation. Texture engine v3.5 is separate from H3.5 geometry. Unsupported Studio combinations are rejected before submission; current website pricing is checked when submitting.';
+const generationVisibility = {
+  type: 'string',
+  enum: ['private', 'public', 'shareable'],
+  description: 'Studio extension: visibility of the generated result; default private.',
+};
+const generationStudioOptions = {
+  symmetry: {
+    type: 'boolean',
+    description:
+      'Studio P2 extension: explicitly request or disable symmetry. Omit to retain the audited primary/front-image precheck; text mode defaults to false. Other model versions reject this option.',
+  },
+  generate_parts_level: {
+    type: 'string',
+    enum: ['coarse', 'medium', 'fine'],
+    description:
+      'Studio part-generation detail: coarse/simple, medium/balanced (existing default), or fine/detailed. Non-default values require generate_parts=true on a supported HD model. This selects generation granularity, not a later segmentation operation.',
+  },
+  variations: {
+    type: 'array',
+    minItems: 2,
+    maxItems: 4,
+    items: {
+      type: 'object',
+      properties: { face_limit: { type: 'integer', minimum: 48, maximum: 50000 } },
+      required: ['face_limit'],
+      additionalProperties: false,
+    },
+    description:
+      'Studio P2 extension: 2–4 face-count variations in one native submission, replacing the top-level face_limit. Each budget is checked for the input mode and topology. Requires texture=false; texture each selected result separately. This is not repeated independent generation.',
+  },
+};
+const generationModelSeedDescription =
+  'Requested Studio model seed (0–2147483647); a fixed seed does not guarantee identical geometry. H3.5 seed effects remain unverified.';
+const generationTextureSeedDescription =
+  'Requested Studio texture seed (0–2147483647); repeated seeds do not guarantee identical textures. H3.5 generation seed effects remain unverified.';
+const generationUvDescription =
+  'Request UV unwrapping during generation; omit to retain Studio behavior. H3.5 export_uv effects remain unverified.';
+const generationTPose = {
+  type: 'boolean',
+  description:
+    'Studio text-to-3D extension: request a T-pose reference in the internal image stage. This does not guarantee the final model pose. Non-text generation rejects true; omit to retain existing behavior.',
+};
+const generationTextureAlignment = {
+  type: 'string',
+  enum: ['original_image', 'geometry'],
+  description:
+    'Texture guidance from the generated/reference image (original_image, existing default) or geometry. HD generation sends this setting with textures; P1/P2 pass it to their separate texture task. Removed with a warning when final texture=false. This does not align the model to an image viewpoint.',
+};
+const generationAutoSizeDescription =
+  'Official compatibility field: true has no verified Studio real-world sizing mapping and is rejected before submission; false keeps native scale and is removed with a warning. H2.5 ignores either value with a warning under the existing model policy.';
+const generationOrientationDescription =
+  'Official compatibility field: default keeps normal Studio orientation and is removed with a warning. align_image is removed with a warning when final texture=false; with textures enabled it has no verified Studio geometry-viewpoint mapping and is rejected before submission.';
+const unquotedImportConsent = {
+  type: 'boolean',
+  const: true,
+  description:
+    'Studio extension: explicitly accept unknown web-account charges for import/apply steps in this processing plan. A current reviewed snapshot must permit the operation. Omit when no such step is present; this is not a zero-cost estimate or a spending cap. Do not combine with max_estimated_credits.',
+};
+const processingBudget = {
+  type: 'number',
+  minimum: 0,
+  description:
+    'Studio extension: maximum reviewed estimate per processing step, not an upstream spending cap. Omit for explicitly accepted unquoted import/apply steps; combining it with that consent is rejected before the chain starts. Lab reference routes retain their separate variable-billing contract.',
+};
+const unquotedImportOptions = {
+  accept_variable_cost: unquotedImportConsent,
+  max_estimated_credits: processingBudget,
+};
+
 export const fullContract: {
   name: string;
   description: string;
@@ -35,8 +106,6 @@ export const fullContract: {
                   'ai_modeling_multiview_to_3d',
                   'ai_modeling_image_to_splat',
                   'ai_modeling_upload_image',
-                  'ai_modeling_upload_ticket',
-                  'ai_modeling_upload_presign',
                   'ai_modeling_import_model',
                   'ai_modeling_generate_image',
                   'ai_modeling_image_to_multiview',
@@ -72,8 +141,7 @@ export const fullContract: {
                   model: {
                     type: 'string',
                     minLength: 1,
-                    description:
-                      'P2-20260801 (P2, P2.0) is the default 3D generation model (48–50000 tri / 48–25000 quad); v3.1-20260211 (v3.1, H3.1) is the H-series flagship for dense geometry and v3-only options; P1-20260311 (P1, P1.0) is an explicit lower-cost P-series choice (50–20000 faces); v3.0-20250812 / v2.5-20250123 (H3.0 / H2.5) are legacy. Full version IDs and short names are accepted. An explicit model wins; prompt and parameters do not select another model. Explicitly pass the confirmed model from ai_modeling_plan to the generation call. Unsupported Studio parameters are rejected before submission, and P2 face budgets outside its range are rejected; choose v3.1 explicitly when its capabilities are required. P2 lists at 100–130 credits per generation versus 10–50 for v3.1 before add-ons; Studio dry runs validate the request; pricing is checked at submission.',
+                    description: generationModelDescription,
                   },
                   texture: {
                     type: 'boolean',
@@ -99,24 +167,28 @@ export const fullContract: {
                   delight: {
                     type: 'boolean',
                     description:
-                      'remove baked-in lighting from the reference before texturing (default true; texture model v3.5 only)',
+                      'Remove baked-in lighting from the reference when texture=true (default true). H3.5 sends this native generation setting without requiring a separate texture_version.',
                   },
+                  t_pose: generationTPose,
+                  texture_alignment: generationTextureAlignment,
+                  visibility: generationVisibility,
+                  ...generationStudioOptions,
                   geometry_quality: {
                     type: 'string',
-                    enum: ['standard', 'detailed'],
+                    enum: ['standard', 'detailed', 'original'],
                     description:
-                      'detailed = Ultra mode with finer geometry and up to 2M faces (v3.x only; extra credits)',
+                      'H3.5: standard (default) maps to native original geometry with a 2M-face default; detailed defaults to 5M faces. original is an explicit Studio alias for H3.5 standard only. H3.1 retains standard/detailed and its 2M-face limit.',
                   },
                   face_limit: {
                     type: 'integer',
                     exclusiveMinimum: 0,
                     description:
-                      'max face count; P2 accepts 48–50000 triangles or 48–25000 quads; an out-of-range P2 budget is rejected, so choose a compatible model explicitly',
+                      'Requested face budget. H3.5 accepts at least 20000; omitted values default to 2000000 for standard/original and 5000000 for detailed. P2 and older H models keep their existing limits and 8000-face default. Invalid budgets are rejected without switching models.',
                   },
                   quad: {
                     type: 'boolean',
                     description:
-                      'quad topology (P2 or v3.x; output is FBX); does not change the selected model',
+                      'Quad topology for supported P2 and legacy H models; H3.5 requires false. Does not change the selected model.',
                   },
                   smart_low_poly: {
                     type: 'boolean',
@@ -128,7 +200,7 @@ export const fullContract: {
                   },
                   auto_size: {
                     type: 'boolean',
-                    description: 'scale to real-world size in meters (AR/VR, game engines)',
+                    description: generationAutoSizeDescription,
                   },
                   compress: {
                     type: 'string',
@@ -137,17 +209,15 @@ export const fullContract: {
                   },
                   export_uv: {
                     type: 'boolean',
-                    description:
-                      'UV unwrapping during generation (default true); false = faster and smaller, UVs are created when texturing',
+                    description: generationUvDescription,
                   },
                   model_seed: {
                     type: 'integer',
-                    description: 'fixed seed → identical geometry on re-runs',
+                    description: generationModelSeedDescription,
                   },
                   texture_seed: {
                     type: 'integer',
-                    description:
-                      'fixed seed → identical textures; keep model_seed and vary this to re-texture the same shape',
+                    description: generationTextureSeedDescription,
                   },
                   export_orientation: {
                     type: 'string',
@@ -283,13 +353,13 @@ export const fullContract: {
         },
         image_seed: {
           type: 'integer',
-          description: 'seed of the internal text-to-image stage',
+          description:
+            'Official field without a verified Studio internal text-to-image seed mapping; rejected before submission, including seed 0.',
         },
         model: {
           type: 'string',
           minLength: 1,
-          description:
-            'P2-20260801 (P2, P2.0) is the default 3D generation model (48–50000 tri / 48–25000 quad); v3.1-20260211 (v3.1, H3.1) is the H-series flagship for dense geometry and v3-only options; P1-20260311 (P1, P1.0) is an explicit lower-cost P-series choice (50–20000 faces); v3.0-20250812 / v2.5-20250123 (H3.0 / H2.5) are legacy. Full version IDs and short names are accepted. An explicit model wins; prompt and parameters do not select another model. Explicitly pass the confirmed model from ai_modeling_plan to the generation call. Unsupported Studio parameters are rejected before submission, and P2 face budgets outside its range are rejected; choose v3.1 explicitly when its capabilities are required. P2 lists at 100–130 credits per generation versus 10–50 for v3.1 before add-ons; Studio dry runs validate the request; pricing is checked at submission.',
+          description: generationModelDescription,
         },
         texture: {
           type: 'boolean',
@@ -315,23 +385,28 @@ export const fullContract: {
         delight: {
           type: 'boolean',
           description:
-            'remove baked-in lighting from the reference before texturing (default true; texture model v3.5 only)',
+            'Remove baked-in lighting from the reference when texture=true (default true). H3.5 sends this native generation setting without requiring a separate texture_version.',
         },
+        t_pose: generationTPose,
+        texture_alignment: generationTextureAlignment,
+        visibility: generationVisibility,
+        ...generationStudioOptions,
         geometry_quality: {
           type: 'string',
-          enum: ['standard', 'detailed'],
+          enum: ['standard', 'detailed', 'original'],
           description:
-            'detailed = Ultra mode with finer geometry and up to 2M faces (v3.x only; extra credits)',
+            'H3.5: standard (default) maps to native original geometry with a 2M-face default; detailed defaults to 5M faces. original is an explicit Studio alias for H3.5 standard only. H3.1 retains standard/detailed and its 2M-face limit.',
         },
         face_limit: {
           type: 'integer',
           exclusiveMinimum: 0,
           description:
-            'max face count; P2 accepts 48–50000 triangles or 48–25000 quads; an out-of-range P2 budget is rejected, so choose a compatible model explicitly',
+            'Requested face budget. H3.5 accepts at least 20000; omitted values default to 2000000 for standard/original and 5000000 for detailed. P2 and older H models keep their existing limits and 8000-face default. Invalid budgets are rejected without switching models.',
         },
         quad: {
           type: 'boolean',
-          description: 'quad topology (P2 or v3.x; output is FBX); does not change the selected model',
+          description:
+            'Quad topology for supported P2 and legacy H models; H3.5 requires false. Does not change the selected model.',
         },
         smart_low_poly: {
           type: 'boolean',
@@ -343,7 +418,7 @@ export const fullContract: {
         },
         auto_size: {
           type: 'boolean',
-          description: 'scale to real-world size in meters (AR/VR, game engines)',
+          description: generationAutoSizeDescription,
         },
         compress: {
           type: 'string',
@@ -352,17 +427,15 @@ export const fullContract: {
         },
         export_uv: {
           type: 'boolean',
-          description:
-            'UV unwrapping during generation (default true); false = faster and smaller, UVs are created when texturing',
+          description: generationUvDescription,
         },
         model_seed: {
           type: 'integer',
-          description: 'fixed seed → identical geometry on re-runs',
+          description: generationModelSeedDescription,
         },
         texture_seed: {
           type: 'integer',
-          description:
-            'fixed seed → identical textures; keep model_seed and vary this to re-texture the same shape',
+          description: generationTextureSeedDescription,
         },
         export_orientation: {
           type: 'string',
@@ -494,14 +567,16 @@ export const fullContract: {
     name: 'ai_modeling_import_model',
     title: 'Import model file',
     description:
-      'Import an existing 3D model (GLB/GLTF/FBX/OBJ/STL, ≤150MB) into Tripo as a task, so it gets a preview and a task_id reusable across texture/convert/rig/segment steps without re-uploading. input is a file_token (from ai_modeling_upload_ticket with kind=model) or a public model file URL. Backend: Tripo Studio web account and web credits. Studio mappings and options without verified mappings are reported explicitly; no API-wallet fallback.',
+      'Import an existing 3D model (GLB/GLTF/FBX/OBJ/STL, ≤150MB) into Tripo as a task, so it gets a preview and a task_id reusable across texture/convert/rig/segment steps without re-uploading. input is a local model file path, an account-bound Studio model file_token from an existing upload, or a public model file URL. This tool uploads local files before import. Backend: Tripo Studio web account and web credits. Studio mappings and options without verified mappings are reported explicitly; no API-wallet fallback.',
     inputSchema: {
       type: 'object',
       properties: {
+        ...unquotedImportOptions,
         input: {
           type: 'string',
           minLength: 1,
-          description: 'model file_token or public model file URL',
+          description:
+            'local model file path, account-bound Studio model file_token or public model file URL',
         },
         request_id: {
           type: 'string',
@@ -575,18 +650,13 @@ export const fullContract: {
         orientation: {
           type: 'string',
           enum: ['default', 'align_image'],
-          description: 'align_image rotates the model to the input viewpoint (needs texture)',
+          description: generationOrientationDescription,
         },
-        texture_alignment: {
-          type: 'string',
-          enum: ['original_image', 'geometry'],
-          description: 'prioritize input colors (default) or generated geometry',
-        },
+        texture_alignment: generationTextureAlignment,
         model: {
           type: 'string',
           minLength: 1,
-          description:
-            'P2-20260801 (P2, P2.0) is the default 3D generation model (48–50000 tri / 48–25000 quad); v3.1-20260211 (v3.1, H3.1) is the H-series flagship for dense geometry and v3-only options; P1-20260311 (P1, P1.0) is an explicit lower-cost P-series choice (50–20000 faces); v3.0-20250812 / v2.5-20250123 (H3.0 / H2.5) are legacy. Full version IDs and short names are accepted. An explicit model wins; prompt and parameters do not select another model. Explicitly pass the confirmed model from ai_modeling_plan to the generation call. Unsupported Studio parameters are rejected before submission, and P2 face budgets outside its range are rejected; choose v3.1 explicitly when its capabilities are required. P2 lists at 100–130 credits per generation versus 10–50 for v3.1 before add-ons; Studio dry runs validate the request; pricing is checked at submission.',
+          description: generationModelDescription,
         },
         texture: {
           type: 'boolean',
@@ -612,23 +682,26 @@ export const fullContract: {
         delight: {
           type: 'boolean',
           description:
-            'remove baked-in lighting from the reference before texturing (default true; texture model v3.5 only)',
+            'Remove baked-in lighting from the reference when texture=true (default true). H3.5 sends this native generation setting without requiring a separate texture_version.',
         },
+        visibility: generationVisibility,
+        ...generationStudioOptions,
         geometry_quality: {
           type: 'string',
-          enum: ['standard', 'detailed'],
+          enum: ['standard', 'detailed', 'original'],
           description:
-            'detailed = Ultra mode with finer geometry and up to 2M faces (v3.x only; extra credits)',
+            'H3.5: standard (default) maps to native original geometry with a 2M-face default; detailed defaults to 5M faces. original is an explicit Studio alias for H3.5 standard only. H3.1 retains standard/detailed and its 2M-face limit.',
         },
         face_limit: {
           type: 'integer',
           exclusiveMinimum: 0,
           description:
-            'max face count; P2 accepts 48–50000 triangles or 48–25000 quads; an out-of-range P2 budget is rejected, so choose a compatible model explicitly',
+            'Requested face budget. H3.5 accepts at least 20000; omitted values default to 2000000 for standard/original and 5000000 for detailed. P2 and older H models keep their existing limits and 8000-face default. Invalid budgets are rejected without switching models.',
         },
         quad: {
           type: 'boolean',
-          description: 'quad topology (P2 or v3.x; output is FBX); does not change the selected model',
+          description:
+            'Quad topology for supported P2 and legacy H models; H3.5 requires false. Does not change the selected model.',
         },
         smart_low_poly: {
           type: 'boolean',
@@ -640,7 +713,7 @@ export const fullContract: {
         },
         auto_size: {
           type: 'boolean',
-          description: 'scale to real-world size in meters (AR/VR, game engines)',
+          description: generationAutoSizeDescription,
         },
         compress: {
           type: 'string',
@@ -649,17 +722,15 @@ export const fullContract: {
         },
         export_uv: {
           type: 'boolean',
-          description:
-            'UV unwrapping during generation (default true); false = faster and smaller, UVs are created when texturing',
+          description: generationUvDescription,
         },
         model_seed: {
           type: 'integer',
-          description: 'fixed seed → identical geometry on re-runs',
+          description: generationModelSeedDescription,
         },
         texture_seed: {
           type: 'integer',
-          description:
-            'fixed seed → identical textures; keep model_seed and vary this to re-texture the same shape',
+          description: generationTextureSeedDescription,
         },
         export_orientation: {
           type: 'string',
@@ -777,18 +848,13 @@ export const fullContract: {
         orientation: {
           type: 'string',
           enum: ['default', 'align_image'],
-          description: 'align_image rotates the model to the input viewpoint (needs texture)',
+          description: generationOrientationDescription,
         },
-        texture_alignment: {
-          type: 'string',
-          enum: ['original_image', 'geometry'],
-          description: 'prioritize input colors (default) or generated geometry',
-        },
+        texture_alignment: generationTextureAlignment,
         model: {
           type: 'string',
           minLength: 1,
-          description:
-            'P2-20260801 (P2, P2.0) is the default 3D generation model (48–50000 tri / 48–25000 quad); v3.1-20260211 (v3.1, H3.1) is the H-series flagship for dense geometry and v3-only options; P1-20260311 (P1, P1.0) is an explicit lower-cost P-series choice (50–20000 faces); v3.0-20250812 / v2.5-20250123 (H3.0 / H2.5) are legacy. Full version IDs and short names are accepted. An explicit model wins; prompt and parameters do not select another model. Explicitly pass the confirmed model from ai_modeling_plan to the generation call. Unsupported Studio parameters are rejected before submission, and P2 face budgets outside its range are rejected; choose v3.1 explicitly when its capabilities are required. P2 lists at 100–130 credits per generation versus 10–50 for v3.1 before add-ons; Studio dry runs validate the request; pricing is checked at submission.',
+          description: generationModelDescription,
         },
         texture: {
           type: 'boolean',
@@ -814,23 +880,26 @@ export const fullContract: {
         delight: {
           type: 'boolean',
           description:
-            'remove baked-in lighting from the reference before texturing (default true; texture model v3.5 only)',
+            'Remove baked-in lighting from the reference when texture=true (default true). H3.5 sends this native generation setting without requiring a separate texture_version.',
         },
+        visibility: generationVisibility,
+        ...generationStudioOptions,
         geometry_quality: {
           type: 'string',
-          enum: ['standard', 'detailed'],
+          enum: ['standard', 'detailed', 'original'],
           description:
-            'detailed = Ultra mode with finer geometry and up to 2M faces (v3.x only; extra credits)',
+            'H3.5: standard (default) maps to native original geometry with a 2M-face default; detailed defaults to 5M faces. original is an explicit Studio alias for H3.5 standard only. H3.1 retains standard/detailed and its 2M-face limit.',
         },
         face_limit: {
           type: 'integer',
           exclusiveMinimum: 0,
           description:
-            'max face count; P2 accepts 48–50000 triangles or 48–25000 quads; an out-of-range P2 budget is rejected, so choose a compatible model explicitly',
+            'Requested face budget. H3.5 accepts at least 20000; omitted values default to 2000000 for standard/original and 5000000 for detailed. P2 and older H models keep their existing limits and 8000-face default. Invalid budgets are rejected without switching models.',
         },
         quad: {
           type: 'boolean',
-          description: 'quad topology (P2 or v3.x; output is FBX); does not change the selected model',
+          description:
+            'Quad topology for supported P2 and legacy H models; H3.5 requires false. Does not change the selected model.',
         },
         smart_low_poly: {
           type: 'boolean',
@@ -842,7 +911,7 @@ export const fullContract: {
         },
         auto_size: {
           type: 'boolean',
-          description: 'scale to real-world size in meters (AR/VR, game engines)',
+          description: generationAutoSizeDescription,
         },
         compress: {
           type: 'string',
@@ -851,17 +920,15 @@ export const fullContract: {
         },
         export_uv: {
           type: 'boolean',
-          description:
-            'UV unwrapping during generation (default true); false = faster and smaller, UVs are created when texturing',
+          description: generationUvDescription,
         },
         model_seed: {
           type: 'integer',
-          description: 'fixed seed → identical geometry on re-runs',
+          description: generationModelSeedDescription,
         },
         texture_seed: {
           type: 'integer',
-          description:
-            'fixed seed → identical textures; keep model_seed and vary this to re-texture the same shape',
+          description: generationTextureSeedDescription,
         },
         export_orientation: {
           type: 'string',
@@ -1005,7 +1072,7 @@ export const fullContract: {
     name: 'ai_modeling_generate_image',
     title: 'Generate / edit image',
     description:
-      'Generate an image from text or reference image(s), using Studio web credits. Default model is GPT Image 2.5 (chat_image_2.5_sunburst); banana/banana2/banana_pro and chat_image_2/2.5_sunburst map to website models. GPT Image 2 and 2.5 Sunburst support 16 total ordered references. aspect_ratio maps to scale except where the official model policy ignores it. Verified WxH mappings use native resolution/ratio controls, freeze the exact requested pixels and check every original result even without downloading; mismatches remain needs_attention with remote success, without resizing or regeneration. Native ratio/tier requests do not promise exact pixels. Nano Banana 2K requests returned 1K and are rejected. Seedream and unmapped API options are rejected. Backend: Tripo Studio web account and web credits; no API-wallet fallback.',
+      'Generate an image from text or reference image(s), using Studio web credits. Default model is GPT Image 2.5 (chat_image_2.5_sunburst); banana/banana2/banana_pro and chat_image_2/2.5_sunburst map to website models. The Studio extension midjourney supports text-to-image only and selects the webpage engine without pinning its release number. GPT Image 2 and 2.5 Sunburst support 16 total ordered references; edit_base assigns the first inputs item a separate primary role. Studio controls include amount, resolution, scale, templates, T-pose and sketch rendering. aspect_ratio maps to scale except where the official model policy ignores it; conflicting active aliases are rejected. Verified WxH mappings use native resolution/ratio controls, freeze the exact requested pixels and check every original result even without downloading; mismatches remain needs_attention with remote success, without resizing or regeneration. Native ratio/tier requests do not promise exact pixels. Nano Banana 2K requests returned 1K and are rejected. Seedream and unmapped API options are rejected. Backend: Tripo Studio web account and web credits; no API-wallet fallback.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1015,9 +1082,13 @@ export const fullContract: {
         },
         negative_prompt: {
           type: 'string',
+          description:
+            'Official field without a verified standalone Studio image mapping; rejected before submission.',
         },
         image_seed: {
           type: 'integer',
+          description:
+            'Official field without a verified standalone Studio image mapping; rejected before submission, including seed 0.',
         },
         input: {
           type: 'string',
@@ -1033,7 +1104,12 @@ export const fullContract: {
           },
           minItems: 1,
           description:
-            'ordered reference images for editing/fusion, referred to as image[1], image[2], … in the prompt; Studio supports at most 16 total for chat_image_2/2.5_sunburst and 10 for other mapped models; no primary role is assigned to the first image in this array',
+            'Ordered reference images for editing/fusion, referred to as image[1], image[2], … in the prompt. Studio supports at most 16 total for chat_image_2/2.5_sunburst and 10 for other mapped models. No primary role is assigned by default; edit_base=true makes the first item primary and retains the remaining order. Do not combine with input.',
+        },
+        edit_base: {
+          type: 'boolean',
+          description:
+            'Studio extension equivalent to CLI --edit-base: use the first inputs item as the primary image and all remaining items as additional references. Omit to retain fusion semantics; a single input is already primary. Required with multiple inputs for sketch_to_render.',
         },
         model: {
           type: 'string',
@@ -1051,13 +1127,65 @@ export const fullContract: {
             'gemini-2.5-flash',
             'gemini-3-pro',
             'gemini-3.1-flash',
+            'midjourney',
           ],
           description:
-            'Studio default: chat_image_2.5_sunburst for text and image editing; Seedream is not mapped; chat_image_2.5_flare = faster tier, chat_image_2.5_sunburst = refined tier that best preserves untouched areas when editing; chat_image_1 is retired (rejected locally since 2026-10-23) and chat_image_1.5 on 2026-12-01; gemini-2.5-flash / gemini-3-pro / gemini-3.1-flash are sent as banana / banana_pro / banana2',
+            'Studio default: chat_image_2.5_sunburst for text and image editing. banana/banana_pro/banana2 and chat_image_2/2.5_sunburst have native mappings; gemini-2.5-flash / gemini-3-pro / gemini-3.1-flash resolve to the corresponding Banana engine. midjourney is a Studio text-only extension, without a pinned upstream release. Seedream, chat_image_1 and chat_image_2.5_flare have no verified Studio mapping and are rejected; chat_image_1.5 has no reviewed current Studio price.',
         },
         template: {
           type: 'string',
           enum: ['asset_extraction', 'character_completion', 't_pose', '3d_enhance', 'variants', 'figure'],
+        },
+        template_id: {
+          type: 'string',
+          minLength: 1,
+          description:
+            'Studio extension: exact template ID from the current image template catalog. Do not combine with template or template_name.',
+        },
+        template_name: {
+          type: 'string',
+          enum: [
+            'asset_extraction',
+            'character_completion',
+            't_pose',
+            'variants',
+            'figure',
+            '3d_enhance',
+            'character_extraction',
+            'head_extraction',
+            'print_clay',
+          ],
+          description:
+            'Studio extension: resolve a named template from the current website catalog. An image with a template can omit prompt. Do not combine with template_id or a conflicting template alias.',
+        },
+        t_pose: {
+          type: 'boolean',
+          description:
+            'Studio extension: request a T-pose image. An image input with t_pose=true can omit prompt. Omitted retains false.',
+        },
+        sketch_to_render: {
+          type: 'boolean',
+          description:
+            'Studio extension: render the primary image as a sketch. Requires input, or inputs with edit_base=true. Omitted retains false.',
+        },
+        amount: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 4,
+          description:
+            'Studio extension: number of generated images, 1–4. Omitted retains the existing CLI default of 1; cost scales with amount.',
+        },
+        resolution: {
+          type: 'string',
+          enum: ['1K', '2K', '4K'],
+          description:
+            'Studio native resolution tier; omitted retains 1K. A tier does not promise exact pixel dimensions. Nano Banana 2K requests returned 1K in live verification and are rejected. Must agree with size when both are supplied.',
+        },
+        scale: {
+          type: 'string',
+          enum: ['auto', '1:1', '3:4', '4:3', '9:16', '16:9'],
+          description:
+            'Studio native aspect ratio, including GPT image models. auto omits the upstream field like the webpage with no selected ratio; omitted retains 1:1. Does not guarantee exact pixels. Must agree with an active aspect_ratio alias or exact size.',
         },
         size: {
           type: 'string',
@@ -1067,7 +1195,7 @@ export const fullContract: {
         aspect_ratio: {
           type: 'string',
           description:
-            'banana models only (1:1, 3:2, 16:9, …); other models take the shape from size or the prompt',
+            'Banana and Midjourney map to Studio ratios 1:1, 3:4, 4:3, 9:16 and 16:9, without an exact pixel-dimension guarantee. Other official ratios are not mapped. GPT image models ignore this official field with a warning; use native scale, a verified size, or describe the shape in the prompt.',
         },
         output_format: {
           type: 'string',
@@ -1083,12 +1211,18 @@ export const fullContract: {
           type: 'string',
           enum: ['low', 'medium', 'high', 'xhigh', 'max'],
           description:
-            'chat_image_2 (low/medium/high) and chat_image_2.5 models (also xhigh/max) only; default low; high/xhigh/max cost extra credits',
+            'Official GPT Image 2/2.5 quality control has no verified Studio mapping and is rejected before submission. Other mapped models ignore this field with a warning, matching the official model policy.',
         },
         background: {
           type: 'string',
           enum: ['auto', 'opaque', 'transparent'],
-          description: 'chat_image_2.5 models only; transparent needs output_format png',
+          description:
+            'For chat_image_2.5_sunburst, only opaque is supported as an original-image alpha check, not an upstream control or local background fill; auto/transparent are rejected. Other mapped models ignore this field with a warning, matching the official model policy.',
+        },
+        dry_run: {
+          type: 'boolean',
+          description:
+            'Studio extension: validate the image plan locally and return normalized parameters without authentication, upload, task submission or credit use. Offline validation does not verify current account access, pricing or generated results.',
         },
         request_id: {
           type: 'string',
@@ -1597,6 +1731,7 @@ export const fullContract: {
     inputSchema: {
       type: 'object',
       properties: {
+        ...unquotedImportOptions,
         source_representation: {
           type: 'string',
           enum: ['studio_normalized'],
@@ -1751,6 +1886,7 @@ export const fullContract: {
     inputSchema: {
       type: 'object',
       properties: {
+        ...unquotedImportOptions,
         input: {
           type: 'string',
           minLength: 1,
@@ -1806,10 +1942,11 @@ export const fullContract: {
     name: 'ai_modeling_rig',
     title: 'Rig model',
     description:
-      'Add an animation skeleton to a model (seven named body types, or others). input accepts a model-producing task_id, a file_token, or a model file URL. Required before ai_modeling_animate. Billed separately. Unless model is set, quadruped uses the v2.5 creature rig and every other body type uses the v3.0 rig (on non-biped body types v3.0 matches v2.5 at the same price). Set model=v1.0 up front when the user wants humanoid clips beyond the universal presets (dance, greetings, sports… — the 90+ preset:biped:* clips exist only on v1.0 rigs); the result reports the model used and which preset family ai_modeling_animate must use. Backend: Tripo Studio web account and web credits. Studio mappings and options without verified mappings are reported explicitly; no API-wallet fallback.',
+      'Add an animation skeleton to a model (seven named body types, or others). input accepts a model-producing task_id, a file_token, or a model file URL. Required before ai_modeling_animate and billed separately. Unless model is set, the compatibility planner selects v2.5 for quadruped and v3.0 for other body types. It currently routes the named preset:biped:* clips through v1.0; this is a compatibility-planner restriction, not proof that the current website lacks other rig/preset combinations. The result reports the selected model and supported next steps. Backend: Tripo Studio web account and web credits; no API-wallet fallback.',
     inputSchema: {
       type: 'object',
       properties: {
+        ...unquotedImportOptions,
         source_representation: {
           type: 'string',
           enum: ['studio_normalized'],
@@ -1831,7 +1968,7 @@ export const fullContract: {
           type: 'string',
           enum: ['tripo', 'mixamo', 'actorcore', 'unity', 'unreal', 'vrm'],
           description:
-            'bone naming, biped only: tripo (default) or mixamo; v3.0 also offers actorcore, unity (Unity Humanoid), unreal (UE Mannequin) and vrm (VRM 1.0)',
+            'Bone naming, biped only: mixamo (default) or tripo; v3.0 also offers actorcore, unity (Unity Humanoid), unreal (UE Mannequin) and vrm (VRM 1.0). Non-biped spec selection has no verified Studio REST mapping.',
         },
         out_format: {
           type: 'string',
@@ -1852,7 +1989,7 @@ export const fullContract: {
             'rig-v1.0',
           ],
           description:
-            'v3.0-20260909 (v3.0) = recommended humanoid rig, faster and better at the same price, matching v2.5 on other body types; the only model for rig_type=others and the actorcore/unity/unreal/vrm specs. v2.5-20260210 (v2.5) = creature rig for quadruped/hexapod/octopod/avian/serpentine/aquatic. v3.0 and v2.5 share one preset set (generic clips for bipeds, body-type clips for creatures). v1.0-20240301 (v1.0) = legacy humanoid rig and server default, the only one with the 90+ preset:biped:* clips. When omitted, rig_type=quadruped defaults to v2.5 and every other body type to v3.0; an explicit model wins. The CLI names rig-v3.0 / rig-v2.5 / rig-v1.0 are accepted too (rig-v2.0 = v2.5)',
+            'v3.0-20260909 (v3.0) supports the mapped others body type and biped actorcore/unity/unreal/vrm specs. v2.5-20260210 (v2.5) is the compatibility default for quadruped; other body types default to v3.0. v1.0-20240301 (v1.0) is the legacy biped route. An explicit model wins. The compatibility planner currently restricts preset families by rig version; current website combinations still require separate verification. CLI aliases rig-v3.0 / rig-v2.5 / rig-v1.0 are accepted (rig-v2.0 maps to v2.5).',
         },
         request_id: {
           type: 'string',
@@ -1904,7 +2041,7 @@ export const fullContract: {
     name: 'ai_modeling_animate',
     title: 'Animate rigged model',
     description:
-      'Apply preset animations to a rig task (input must be a successful ai_modeling_rig task_id). Preset names depend on the rig model and body type reported by ai_modeling_rig: v3.0/v2.5 biped rigs (v3.0 is the default biped rig) take preset:idle, preset:walk, preset:run, preset:dive, preset:climb, preset:jump, preset:slash, preset:shoot, preset:hurt, preset:fall, preset:turn; v3.0/v2.5 creature rigs take only their body-type preset (preset:quadruped:walk, preset:hexapod:walk, preset:octopod:walk, preset:serpentine:march, preset:aquatic:march; avian and others have none); v1.0 humanoid rigs take only the 90+ preset:biped:* clips (preset:biped:idle, preset:biped:walk, preset:biped:run, preset:biped:jump, preset:biped:dance_01, preset:biped:wave_goodbye_01, …). Billed per animation, max 5. Backend: Tripo Studio web account and web credits. Studio mappings and options without verified mappings are reported explicitly; no API-wallet fallback.',
+      'Apply preset animations to a successful ai_modeling_rig task. The compatibility planner accepts generic preset:idle/walk/run/dive/climb/jump/slash/shoot/hurt/fall/turn for v3.0/v2.5 bipeds; matching quadruped/hexapod/octopod walk and serpentine/aquatic march presets for supported creature rigs; and named preset:biped:* clips for v1.0 bipeds. These are current planner limits, not a verified live website preset directory; avian and others have no compatible preset in this entry point. The Studio motion-presets command exposes a separately dated local snapshot. Billed per animation, max 5. Backend: Tripo Studio web account and web credits; no API-wallet fallback.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1997,6 +2134,7 @@ export const fullContract: {
     inputSchema: {
       type: 'object',
       properties: {
+        ...unquotedImportOptions,
         source_representation: {
           type: 'string',
           enum: ['studio_normalized'],
@@ -2061,7 +2199,8 @@ export const fullContract: {
         },
         auto_size: {
           type: 'boolean',
-          description: 'scale to real-world size',
+          description:
+            'Official compatibility field: true has no verified Studio real-world sizing mapping and is rejected before submission. false is removed with a warning, preserving native scale and any explicit scale_factor edits.',
         },
         flatten_bottom: {
           type: 'boolean',
@@ -2143,6 +2282,7 @@ export const fullContract: {
     inputSchema: {
       type: 'object',
       properties: {
+        ...unquotedImportOptions,
         source_representation: {
           type: 'string',
           enum: ['studio_normalized'],
@@ -2235,6 +2375,7 @@ export const fullContract: {
     inputSchema: {
       type: 'object',
       properties: {
+        ...unquotedImportOptions,
         source_representation: {
           type: 'string',
           enum: ['studio_normalized'],
@@ -2310,10 +2451,11 @@ export const fullContract: {
     name: 'ai_modeling_segment',
     title: 'Segment mesh into parts',
     description:
-      'Split a model into named parts. Native v1.0 is geometry-based; Studio v2.0 adds semantic granularity and text hints. With ref_image, explicit reference_projection and accept_variable_cost=true, a restricted static untextured GLB and an opaque PNG color mask use Studio 3D Lab. This explicit-projection extension assigns each original triangle by its world-centroid pixel, retains all oriented faces, normals and default material, and verifies exact mask groups. It does not infer a camera, select the official v2 engine or provide connectivity splitting. Lab uses variable web-account billing. Explicit model, granularity and connectivity controls have no combined mapping on this route. Model/mask inputs may be local files, HTTP(S) URLs or exact local task references; old API file_token is unsupported on the Lab route. Unknown preparation/submission writes are not repeated. Native segmentation and projected Lab partitioning have separate downstream-source requirements. Backend: Tripo Studio web account and web credits; no API-wallet fallback.',
+      'Split a model into named parts. Native v1.0 is geometry-based; Studio v2.0 adds semantic granularity and text hints. With ref_image, explicit reference_projection and accept_variable_cost=true, a restricted static untextured GLB and an opaque PNG color mask use Studio 3D Lab. This explicit-projection extension assigns each original triangle by its world-centroid pixel, retains all oriented faces, normals and default material, and verifies exact mask groups. It does not infer a camera, select the official v2 engine or provide connectivity splitting. Lab uses variable web-account billing. The official split_by_connectivity option is accepted for contract parity but is rejected before submission because no verified Studio web field exists; use the local segmentation-edit split_connectivity action for the browser-equivalent topology operation. Model/mask inputs may be local files, HTTP(S) URLs or exact local task references; old API file_token is unsupported on the Lab route. Unknown preparation/submission writes are not repeated. Native segmentation and projected Lab partitioning have separate downstream-source requirements. Backend: Tripo Studio web account and web credits; no API-wallet fallback.',
     inputSchema: {
       type: 'object',
       properties: {
+        max_estimated_credits: processingBudget,
         source_representation: {
           type: 'string',
           enum: ['studio_normalized'],
@@ -2360,7 +2502,7 @@ export const fullContract: {
         accept_variable_cost: {
           type: 'boolean',
           description:
-            'Studio extension: explicitly select variable-cost 3D Lab for projected reference partitioning. This does not select the official v2 engine or cap Lab billing.',
+            'Studio extension: with ref_image, explicitly select variable-cost 3D Lab for projected reference partitioning; this does not select the official v2 engine or cap Lab billing. Without ref_image, true accepts unknown charges for an implicit model import under a current reviewed snapshot. Omit for existing native task inputs without import; unquoted import consent cannot combine with max_estimated_credits.',
         },
         request_id: {
           type: 'string',
@@ -2486,6 +2628,7 @@ export const fullContract: {
     inputSchema: {
       type: 'object',
       properties: {
+        max_estimated_credits: processingBudget,
         source_representation: {
           type: 'string',
           enum: ['studio_normalized'],
@@ -2526,7 +2669,7 @@ export const fullContract: {
         accept_variable_cost: {
           type: 'boolean',
           description:
-            'Studio extension: explicitly select variable-cost 3D Lab for ref_image editing. This does not select the fixed P2 engine or cap Lab billing.',
+            'Studio extension: with ref_image, explicitly select variable-cost 3D Lab for reference editing; this does not select the fixed P2 engine or cap Lab billing. Without ref_image, true accepts unknown charges for an implicit model import under a current reviewed snapshot. Omit for existing native task inputs without import; unquoted import consent cannot combine with max_estimated_credits.',
         },
         compress: {
           type: 'string',
@@ -2588,6 +2731,7 @@ export const fullContract: {
     inputSchema: {
       type: 'object',
       properties: {
+        ...unquotedImportOptions,
         source_representation: {
           type: 'string',
           enum: ['studio_normalized'],

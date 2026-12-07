@@ -13,6 +13,7 @@ const targets = [
   ['metatailor', 60680, 'fbx', 'blender', 'zip'],
   ['roblox', 60690, 'fbx', 'blender', 'zip'],
   ['sketchup', 60700, 'glb', 'blender', 'embedded'],
+  ['substance_painter', 60720, 'fbx', 'blender', 'zip'],
 ] as const;
 export const dccTargets = targets.map(([name, port, format, fbx_preset, texture_packaging]) => ({
   name,

@@ -1,6 +1,8 @@
 # CLI 命令参考
 
-版本 0.1.3。以下保留实际 Commander 命令树的 233 条路径（含分组）、参数与选项。CLI 是底层执行接口，MCP 工具在内部调用 CLI，Skills 为所选入口提供流程指导。命令存在不等于所有官方 API 效果均已实现，支持条件见[兼容与限制](compatibility.md)。安装、登录、MCP 和恢复流程见[使用指南](usage.md)。
+当前源码版本字段为 0.1.5，包含尚未发布的扩展；新增内容见 CHANGELOG 的 Unreleased。以下保留实际 Commander 命令树的 253 条路径（含分组）、参数与选项；已发布安装包以本机 `--help` 为准。CLI 是底层执行接口，MCP 工具在内部调用 CLI，Skills 为所选入口提供流程指导。命令存在不等于所有官方 API 效果均已实现，安装、登录、MCP 和恢复流程见[使用指南](usage.md)。
+
+需要导入外部模型或进行 UV 压缩的兼容处理链，使用 `-p accept_variable_cost=true` 接受有效审阅快照中明确标注的未知费用；省略 `--max-credits`，数字 0 也不能代表未知费用。Studio 结构化工具的同意字段在 `parameters` 内，full MCP 对应处理工具使用顶层字段。详见[费用合同](usage.md#费用任务与恢复)。
 
 ## 查找命令
 
@@ -11,50 +13,50 @@ ai-modeling docs --topic commands/process
 ai-modeling tools --toolset studio
 ```
 
-`--help` 显示当前安装版本的实际帮助；`tools` 离线列出结构化工具定义，不读凭据或创建任务状态。`call TOOL --input-stdin` 和 `--input JSON` 读取对象输入，与 `--toolset`、`--profile` 可正常排列并支持 `--flag=value`；重复、未知、互斥、缺值选项或非对象 JSON 返回 `INVALID_INPUT`。`docs` 默认打开使用指南，另可通过 `--topic` 选择 `commands`、`compatibility` 或 `development`。
+`--help` 显示当前安装版本的实际帮助；`tools` 离线列出结构化工具定义，不读凭据或创建任务状态。`call TOOL --input-stdin` 和 `--input JSON` 读取对象输入，与 `--toolset`、`--profile` 可正常排列并支持 `--flag=value`；重复、未知、互斥、缺值选项或非对象 JSON 返回 `INVALID_INPUT`。`docs` 默认打开使用指南，另可通过 `--topic` 选择 `commands` 或 `development`。
 
-以下公共选项适用于各命令，不在每节重复：
+以下公共选项适用于下方 Commander 业务命令，不在每节重复。`call`、`tools`、`guides` 和 `auth` 是独立的结构化入口，按各自参数使用；例如 `call` 已输出 JSON，不接受 `--json`、`--yes` 或 `--no-open`。
 
-| 选项 | 用途 |
-| --- | --- |
-| `--json` | 向 stdout 输出机器可读结果 |
-| `--yes` | 跳过命令确认 |
-| `--quiet` | 隐藏 stderr 进度信息 |
-| `--no-open` | 不自动打开浏览器或查看器 |
-| `--profile <name>` | 使用指定账号配置 |
+| 选项               | 用途                       |
+| ------------------ | -------------------------- |
+| `--json`           | 向 stdout 输出机器可读结果 |
+| `--yes`            | 跳过命令确认               |
+| `--quiet`          | 隐藏 stderr 进度信息       |
+| `--no-open`        | 不自动打开浏览器或查看器   |
+| `--profile <name>` | 使用指定账号配置           |
 
 ## 认证扩展
 
 这些入口在任务库初始化前分派，不计入 Commander 路径数。兼容入口仍为下方的 `ai-modeling login`、`logout`、`whoami`。登录凭据保存在 OS 用户主目录的私有 JSON 文件中，同 profile 的 CLI/MCP 共用，与业务数据目录独立；见[权限与升级](usage.md#本地-json-凭据)。结果未知的写请求不会因重新登录而自动重放。
 
-| 扩展入口 | 行为 |
-| --- | --- |
-| `ai-modeling auth login` | 检查已有会话，必要时启动浏览器登录；支持 `--no-wait`、`--wait`、`--no-open`、`--force`、`--timeout <seconds>`、`--browser-executable <path>`、`--cdp-endpoint <url>`。 |
-| `ai-modeling auth begin` | 启动或复用当前 profile 的登录流程并立即返回 login_id、login_url 与期限；`--no-open` 时使用本机页面按钮打开受控浏览器。 |
-| `ai-modeling auth session status [login_id]` | 查询登录流程快照，不读取凭据或验证远端会话；省略 ID 查询当前 profile 流程，接续时须核对原 login_id。 |
-| `ai-modeling auth session wait [login_id]` | 等待当前流程；`--timeout <seconds>` 只限定本次等待，不延长登录流程。也接受 `ai-modeling auth wait`。 |
-| `ai-modeling auth session cancel [login_id]` | 取消当前流程，不删除已保存会话。也接受 `ai-modeling auth cancel`。 |
-| `ai-modeling auth status` | 保留账号会话及余额查询语义；与短时流程状态不同。 |
+| 扩展入口                                          | 行为                                                                                                                                                                                              |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ai-modeling auth login`                          | 检查已有会话，必要时启动浏览器登录；支持 `--no-wait`、`--wait`、`--no-open`、`--force`、`--timeout <seconds>`、`--browser-executable <path>`、`--cdp-endpoint <url>`。                            |
+| `ai-modeling auth begin`                          | 启动或复用当前 profile 的登录流程并立即返回 login_id、login_url 与期限；`--no-open` 时使用本机页面按钮打开受控浏览器。                                                                            |
+| `ai-modeling auth session status [login_id]`      | 查询登录流程快照，不读取凭据或验证远端会话；省略 ID 查询当前 profile 流程，接续时须核对原 login_id。                                                                                              |
+| `ai-modeling auth session wait [login_id]`        | 等待当前流程；`--timeout <seconds>` 只限定本次等待，不延长登录流程。也接受 `ai-modeling auth wait`。                                                                                              |
+| `ai-modeling auth session cancel [login_id]`      | 取消当前流程，不删除已保存会话。也接受 `ai-modeling auth cancel`。                                                                                                                                |
+| `ai-modeling auth status`                         | 保留账号会话及余额查询语义；与短时流程状态不同。                                                                                                                                                  |
 | `ai-modeling auth import --stdin` / `--file PATH` | 显式备用导入；文件须为本机私有常规文件（Unix 权限 0600；Windows 为当前用户 SID/SYSTEM 的受保护 ACL，只验证、不自动修复）。`auth login --paste` 读取 stdin；`auth login --form` 打开备用本机表单。 |
-| `ai-modeling auth logout` | 先取消当前登录流程，再清除当前 profile 的本机会话。 |
+| `ai-modeling auth logout`                         | 先取消当前登录流程，再清除当前 profile 的本机会话。                                                                                                                                               |
 
 ## 共享指南入口
 
 这些离线 JSON 入口不计入下方 Commander 命令树；内容与 Skill/MCP 指导资源同源，不调用账号或提交任务。
 
-| 入口 | 内容 |
-| --- | --- |
-| `ai-modeling guides list` | 列出 `usage`、`commands`、`pipelines` 和 `commands/index` |
-| `ai-modeling guides templates` | 列出命令分片模板 `ai-modeling://guides/commands/{+command}` |
-| `ai-modeling guides read commands/index` | 当前命令树与具体分片 URI |
+| 入口                                             | 内容                                                             |
+| ------------------------------------------------ | ---------------------------------------------------------------- |
+| `ai-modeling guides list`                        | 列出 `usage`、`commands`、`pipelines` 和 `commands/index`        |
+| `ai-modeling guides templates`                   | 列出命令分片模板 `ai-modeling://guides/commands/{+command}`      |
+| `ai-modeling guides read commands/index`         | 当前命令树与具体分片 URI                                         |
 | `ai-modeling guides read commands/model/convert` | 一个命令的实时帮助和 Studio 限制；也可读取 `commands/model` 分组 |
-| `ai-modeling guides read usage` | Skill 的使用、登录、费用和恢复说明 |
-| `ai-modeling guides read commands` | 当前公开命令参考 |
-| `ai-modeling guides read pipelines` | 按需组合操作、补交付与批处理示例 |
+| `ai-modeling guides read usage`                  | Skill 的使用、登录、费用和恢复说明                               |
+| `ai-modeling guides read commands`               | 当前公开命令参考                                                 |
+| `ai-modeling guides read pipelines`              | 按需组合操作、补交付与批处理示例                                 |
 
 MCP 用户优先读取 `ai-modeling://guides/commands/index` 与相关命令分片，仍可读取同源的 `usage`、`commands`、`pipelines` 资源，并通过 MCP 工具执行；无需自行启动 CLI。
 
-MCP 的 Studio 工具集新增 `ai_modeling_auth_begin`、`ai_modeling_auth_status`、`ai_modeling_auth_wait`、`ai_modeling_auth_cancel`，共 176 项；default 为 6 项（含独立生图），full 为 26 项（启用实验 mesh edit 后 27 项）。三个工具集均可读取 `ai-modeling://auth/status` 资源，资源经同包 CLI 查询且不读取或返回凭据。单次 MCP 等待最多 60 秒，完整登录流程最多 15 分钟。
+MCP 的 Studio 工具集新增 `ai_modeling_auth_begin`、`ai_modeling_auth_status`、`ai_modeling_auth_wait`、`ai_modeling_auth_cancel`，含当前网页扩展共 196 项；default 为 6 项（含独立生图），full 为 26 项（启用实验 mesh edit 后 27 项）。资产分组工具 `ai_modeling_asset_group_*` 只读当前账号资产并在本地保存成员关系，不写 Studio、不消耗额度。三个工具集均可读取 `ai-modeling://auth/status` 资源，资源经同包 CLI 查询且不读取或返回凭据。单次 MCP 等待最多 60 秒，完整登录流程最多 15 分钟。
 
 流程结果标记 `scope: login_flow`，`credential_store_check` 和 `studio_session_check` 均为 `not_checked`。`authenticated`、`login_required`、余额与到期时间仅属于该流程记录；已完成记录可在流程期限后继续存在。接续时必须匹配原 `AUTH_REQUIRED` 返回的 `login_id`，不能把任意历史成功当作当前认证可用。`auth login` 直接验证已有会话成功时返回 `scope: verified_session` 及两项 `verified`；实时账号查询使用 `auth status` 或 MCP 的 `ai_modeling_balance`。
 
@@ -65,7 +67,7 @@ turn text / images / a model file / a task ref into 3D artifacts (the magic comm
 ```text
 --for <scenario>  scenario preset: game-mobile|game-pc|film|print|ar-web|anim|toy
 --then <steps>  processing chain, e.g. "texture,rig,convert:fbx"
---model <model>  force model version (tripo-v3.1 / tripo-p1 / tripo-p2 / ...)
+--model <model>  force model version (tripo-v3.5 / tripo-v3.1 / tripo-p1 / tripo-p2 / ...)
 -n, --candidates <n>  generate N candidates in parallel [default: 1]
 --seed <n>  model_seed for reproducible geometry
 -o, --out <dir>  output directory (default ./ai-modeling-out/...)
@@ -81,6 +83,8 @@ turn text / images / a model file / a task ref into 3D artifacts (the magic comm
 ```
 
 - `input`: prompt text, image file(s), model file, URL, task id, or @last
+
+Studio backend: Explicit tripo-v3.5/v3.5/H3.5 selects v3.5-20261108; the default remains P2. H3.5 geometry_quality=standard maps to the native original mode and defaults to 2000000 faces; detailed defaults to 5000000, with a 20000-face minimum. original is also accepted as a Studio geometry alias. H3.5 does not support quad topology. Use -p texture_quality=extreme for the 8K texture tier and -p pbr=true to request PBR; texture_version=v3.5 selects a separate texture engine, not H3.5 geometry. Studio extension -p visibility=private/public/shareable controls result visibility. model_seed, texture_seed and export_uv are forwarded to Studio; their H3.5 effects remain unverified, and fixed seeds do not guarantee identical outputs.
 
 ## `ai-modeling generate`
 
@@ -106,7 +110,7 @@ text → 3D model
 --dry-run  plan + validate only; no network calls, uploads or credits
 ```
 
-Studio backend: P1/P2 texture=true runs bare generation then native texture; pbr=true adds PBR. Each step has separate website pricing and a resumable receipt. --no-wait requires texture=false. export_orientation adds a native Studio export after the complete generation chain.
+Studio backend: P1/P2 texture=true runs bare generation then native texture; pbr=true adds PBR. Each step has separate website pricing and a resumable receipt. --no-wait requires texture=false. export_orientation adds a native Studio export after the complete generation chain. Explicit tripo-v3.5/v3.5/H3.5 selects v3.5-20261108; the default remains P2. H3.5 geometry_quality=standard maps to the native original mode and defaults to 2000000 faces; detailed defaults to 5000000, with a 20000-face minimum. original is also accepted as a Studio geometry alias. H3.5 does not support quad topology. Use -p texture_quality=extreme for the 8K texture tier and -p pbr=true to request PBR; texture_version=v3.5 selects a separate texture engine, not H3.5 geometry. Studio extension -p visibility=private/public/shareable controls result visibility. model_seed, texture_seed and export_uv are forwarded to Studio; their H3.5 effects remain unverified, and fixed seeds do not guarantee identical outputs.
 
 ## `ai-modeling generate image-to-model <input>`
 
@@ -128,7 +132,7 @@ single image → 3D model
 --dry-run  plan + validate only; no network calls, uploads or credits
 ```
 
-Studio backend: P2 single-image face_limit starts at 500: the website rejects 100 even for bare geometry. P1/P2 texture=true runs bare generation then native texture; pbr=true adds PBR. Each step has separate website pricing and a resumable receipt. --no-wait requires texture=false. export_orientation adds a native Studio export after the complete generation chain.
+Studio backend: P2 single-image face_limit starts at 500: the website rejects 100 even for bare geometry. P1/P2 texture=true runs bare generation then native texture; pbr=true adds PBR. Each step has separate website pricing and a resumable receipt. --no-wait requires texture=false. export_orientation adds a native Studio export after the complete generation chain. Explicit tripo-v3.5/v3.5/H3.5 selects v3.5-20261108; the default remains P2. H3.5 geometry_quality=standard maps to the native original mode and defaults to 2000000 faces; detailed defaults to 5000000, with a 20000-face minimum. original is also accepted as a Studio geometry alias. H3.5 does not support quad topology. Use -p texture_quality=extreme for the 8K texture tier and -p pbr=true to request PBR; texture_version=v3.5 selects a separate texture engine, not H3.5 geometry. Studio extension -p visibility=private/public/shareable controls result visibility. model_seed, texture_seed and export_uv are forwarded to Studio; their H3.5 effects remain unverified, and fixed seeds do not guarantee identical outputs.
 
 ## `ai-modeling generate multiview-to-model <inputs...>`
 
@@ -150,7 +154,7 @@ Studio backend: P2 single-image face_limit starts at 500: the website rejects 10
 --dry-run  plan + validate only; no network calls, uploads or credits
 ```
 
-Studio backend: P1/P2 texture=true runs bare generation then native texture; pbr=true adds PBR. Each step has separate website pricing and a resumable receipt. --no-wait requires texture=false. export_orientation adds a native Studio export after the complete generation chain.
+Studio backend: P1/P2 texture=true runs bare generation then native texture; pbr=true adds PBR. Each step has separate website pricing and a resumable receipt. --no-wait requires texture=false. export_orientation adds a native Studio export after the complete generation chain. Explicit tripo-v3.5/v3.5/H3.5 selects v3.5-20261108; the default remains P2. H3.5 geometry_quality=standard maps to the native original mode and defaults to 2000000 faces; detailed defaults to 5000000, with a 20000-face minimum. original is also accepted as a Studio geometry alias. H3.5 does not support quad topology. Use -p texture_quality=extreme for the 8K texture tier and -p pbr=true to request PBR; texture_version=v3.5 selects a separate texture engine, not H3.5 geometry. Studio extension -p visibility=private/public/shareable controls result visibility. model_seed, texture_seed and export_uv are forwarded to Studio; their H3.5 effects remain unverified, and fixed seeds do not guarantee identical outputs.
 
 ## `ai-modeling generate text-to-image <prompt...>`
 
@@ -335,7 +339,7 @@ import an external model file/url (GLB/GLTF/FBX/OBJ/STL ≤150MB)
 --dry-run  plan + validate only; no network calls, uploads or credits
 ```
 
-结果补充：可验证的默认 identity、原 UV、自包含静态单独立 root、单个三角面 primitive GLB 导入会返回 `normalize_scale`、provenance 和验证信息。这是原件与实际网页产物逐面对应后派生的数值；不修改模型字节，也不代表物理米制 `auto_size`。不符合范围的输入照常导入并省略因子；`--no-download` 可读取原件到私有缓存完成验证，不写调用方交付目录。完整条件和恢复行为见[导入归一化](compatibility.md)。
+结果补充：可验证的默认 identity、原 UV、自包含静态单独立 root、单个三角面 primitive GLB 导入会返回 `normalize_scale`、provenance 和验证信息。这是原件与实际网页产物逐面对应后派生的数值；不修改模型字节，也不代表物理米制 `auto_size`。不符合范围的输入照常导入并省略因子；`--no-download` 可读取原件到私有缓存完成验证，不写调用方交付目录。具体输入和恢复行为见本命令的参数说明与[使用指南](usage.md)。
 
 ## `ai-modeling anim`
 
@@ -548,6 +552,8 @@ fetch one task (accepts @last/@name)
 --step  include pipeline step details
 ```
 
+已受理任务沿原本地 task 和远端回执查询。Canvas Agent、续答、Lab 及 Holy 节点 stop/retry 若为 `outcome_unknown`，`ai_modeling_job_reconcile` 拒绝用手填 Turn/Lab ID 猜绑，返回 `RECONCILE_UNVERIFIABLE`；远端 ID 存在、同画布或相近时间均不能证明原提交归属。保留原请求与上下文，不新建任务代替恢复。
+
 ## `ai-modeling task watch <task-id>`
 
 block until a task finishes (progress on stderr; stdout carries only the final JSON)
@@ -565,7 +571,35 @@ batch-query tasks (default: recent history)
 
 ```text
 --limit <n>  how many from history [default: 10]
+--offset <n>  history offset [default: 0]
+--character-group-id <id>  filter by a local character group or ungrouped
+--kind <kind>  filter by operation or task type
+--status <state>  filter by one task state
 ```
+
+没有显式 task ID 时，先按本地历史选出任务，再沿原 ID 刷新状态，保留 `tasks`、`missed` 和逐项 `errors` 返回合同，并附加 `character_group` 与分页信息。显式 task ID 不能与筛选器混用。分组和筛选最多扫描 5,000 条本地任务，筛选使用公开有效状态；随后远端刷新可能使状态变化。普通分页没有该扫描上限。
+
+## `ai-modeling task groups`
+
+list local character groups and task counts
+
+```text
+--status <state>  include only tasks with this state
+--offset <n>  group offset [default: 0]
+--limit <n>  groups per page [default: 50]
+```
+
+角色分组是账号隔离的本地任务历史元数据，不同步到 Studio 网站。返回分组数、`matched_tasks`、`scanned_tasks`、各状态数量和活动任务数量；最多扫描 5,000 条保留任务。
+
+## `ai-modeling task group-set <task-id> [character-name]`
+
+assign one task to a local character group; use `--ungroup` to remove it
+
+```text
+--ungroup  remove the task from its character group
+```
+
+使用 `--ungroup` 时不要传角色名。任务分组写入 `AI_MODELING_DATA_DIR/task-groups/state.json`，校验任务账号后原子更新；它不重新提交任务，也不改变 `input_hash`。
 
 ## `ai-modeling history`
 
@@ -578,6 +612,36 @@ recent tasks created by this CLI (@name references)
 ## `ai-modeling canvas`
 
 Studio Canvas projects, graph edits and result selection
+
+## `ai-modeling canvas context`
+
+Read one bounded Canvas snapshot and the current webpage tool directory, then produce local next-step recommendations for an Agent. This command is read-only and never saves a graph, starts a run, retries a node, stops a run, or accepts variable billing.
+
+```text
+--input <json>  validated operation parameters as JSON [default: "{}"]
+--canvas-id <value>  canvasId
+--node-ids <value>  Optional exact node IDs to summarize; omitted means all current nodes.
+--include-tools [boolean]  Include the live webpage tool directory and CLI mapping (default true).
+```
+
+The command reads the exact Canvas revision first, associates selected nodes with their top-level `nodeRuns`, summarizes asset counts, then optionally reads `ToolService/ListTools`. Missing run state remains unknown. Failed, active, choice/review-waiting nodes and nodes with assets point to `canvas audit`; only `AWAITING_INPUT` points to `canvas run-check`. A `turn-stop-plan` needs a separately verified turn ID. A recommendation is not an automatic write or proof of output quality.
+
+## `ai-modeling canvas audit`
+
+Audit a saved Canvas after an Agent conversation: verify exact turn/session ownership, node state, expected assets and a stable read snapshot. Read-only; does not approve REVIEW nodes, download files or accept visual quality. Inspect original artifacts before delivery.
+
+```text
+--input <json>  validated operation parameters as JSON [default: "{}"]
+--canvas-id <value>  canvasId
+--session-id <value>  sessionId
+--turn-id <value>  turnId
+--node-ids <value>  Exact nodes to inspect; omitted means the whole saved graph, up to 100 nodes.
+--expect <value>  expect
+```
+
+`expect` 为 JSON 数组，每项包含 `nodeId`，可选 `kind`（image/model/animation/html）、`minAssets`（默认1）及明确的 `assetIds`。报告区分执行状态、资产就绪和仍待 Agent 审阅的内容；没有预期时不判定产物齐备。`html` 候选优先取当前 HolyMolly 结果 URL 路径的后缀，路径无后缀时才取 `filename`；`.html/.htm` 只证明候选分类，查询参数不参与后缀判定。仍须下载原件并分别检查依赖、试玩和费用；不能交给图片/模型 `artifact-inspect` 冒充游戏验证。`canvas review` 是批准工作流节点的写操作，不能代替该检查。验收流程见[可组合流水线](../skills/ai-modeling/references/pipelines.md)。
+
+审计把 `run_attribution`（运行所属回合）、`current_selection_association`（当前选中资产）和 `turn_attribution`（产物生成来源）分开。生成来源还须匹配准确 task/step；选择旧结果不证明本轮生成。其它来源或复杂运行返回 `unknown`。`scope.turn_artifact_attribution_scope=selected_generated_outputs` 只覆盖所选产物，费用归属和流水核对另列。
 
 ## `ai-modeling canvas watch`
 
@@ -625,6 +689,8 @@ Prepare a new Canvas composer message or an exact failed-user-message retry. Pre
 --session-id <value>  sessionId
 --action <value>  action (new|retry)
 --agent-mode <value>  agentMode (control|auto)
+--capabilities <value>  Explicit Studio Agent capabilities. Only holy_molly is mapped from the observed webpage protocol; omit for ordinary chat. Not inferred from attachments or target nodes.
+--node-id <value>  Exact saved target node for a new message; omit to request a new game.
 --text <value>  text
 --attachments <value>  attachments
 --source-turn-id <value>  sourceTurnId
@@ -632,6 +698,23 @@ Prepare a new Canvas composer message or an exact failed-user-message retry. Pre
 --expected-revision <value>  expectedRevision
 --copied-nodes <value>  Pre-save copied nodes from an already completed canvas save. Requires its expectedRevision; resolves old output IDs without saving again.
 ```
+
+空正文仅支持新消息显式指定 `holy_molly`、准确已保存 Holy 节点且不含普通附件；只选择插件不能空提交。`action=retry` 读取准确 FAILED 回合的最后 USER 消息；Holy 目标只从服务 `cardJson.capabilities:["holy_molly"]` 与有效 `targetNodeId` 恢复，并核对目标仍属于当前保存图且为 Holy 节点。返回的 `source_target_node_id` 对应准备参数 `node_id`；缺目标仍以 `retry_holy_molly_target_unknown` 阻止准备，不允许调用方覆盖历史。合法 FAILED 的目标恢复、新回合创作及网页玩法已有实测正例；准备本身不提交，实际创作须用新请求身份和独立费用授权。如原任务在本机有准确终态 job，可显式 `redo JOB_ID --request-id NEW_INTENT` 发起新创作，保留原目标和附件，但会按新任务计费。新消息的定向修改传准确 `nodeId`；网页以新版本节点交付并保留原节点，验收须跟随本轮 turn/run/新节点及资产。
+
+## `ai-modeling canvas turn-stop-plan`
+
+Prepare the webpage Agent stop sequence for an exact Canvas turn without submitting writes.
+
+```text
+--input <json>  validated operation parameters as JSON [default: "{}"]
+--canvas-id <value>  canvasId
+--turn-id <value>  turnId
+--expected-revision <value>  expectedRevision
+--max-messages <value>  maxMessages (1–2000, default 500)
+--max-runs <value>  maxRuns (1–500, default 100)
+```
+
+返回 `stages[].actions` 的准确工具与参数。活动回合先请求 `turn-cancel`，读回明确 CANCELLED 后，再重新准备仍属于该回合的活动 `run-stop`；每次停止后重新查询状态。它核对两次发现快照、画布/会话/回合及逐个运行身份，发现变化、分页或身份不全时返回 `ready:false` / `incomplete:true`。`coverage.history_complete:null`：当前返回范围不等于完整历史。DONE/FAILED 回合仍有运行时明确报告，不把自然完成、停止受理或空运行列表当作停止成功。未知写回执不重放。
 
 ## `ai-modeling canvas answer-plan`
 
@@ -643,11 +726,13 @@ Prepare an exact Canvas selection or confirmation card answer, including grouped
 --turn-id <value>  turnId
 --card-message-id <value>  cardMessageId
 --action <value>  action (continue|skip)
---selected-option-ids <value>  Actual option IDs from the card, such as q1:__other__; do not use question IDs here.
+--selected-option-ids <value>  Actual option IDs for selection cards, such as q1:__other__; do not use question IDs. Omit for normal confirmation cards.
 --other-text <value>  Free text for a single selection or confirmation card.
 --other-texts <value>  For grouped questions, map question IDs to text, for example {"q1":"a red panda"}; keys are not option IDs such as q1:__other__.
 --confirmed-parts <value>  confirmedParts
 ```
+
+按实际卡型填写参数：`selection` 用真实选项 ID，即使选项标签表示确认也一样；普通 `confirmation` 使用 `action:continue` 并省略 `selectedOptionIds`，修改意见只传 `otherText`，跳过用 `action:skip`。把确认卡显示的 option ID 填入 `selectedOptionIds` 会返回 `confirmation_does_not_select_options`；准备就绪后另行提交返回参数，Skip 仍可能继续收费创作。
 
 ## `ai-modeling canvas lab-plan`
 
@@ -721,6 +806,8 @@ List Canvas templates and their reusable graphs.
 --placement <value>  placement (TEMPLATE_PLACEMENT_HOME|TEMPLATE_PLACEMENT_PROJECT)
 ```
 
+The Studio catalogue may paginate results. Use `--page-size` and `--offset` when a caller needs more than the default page; the CLI preserves the service's reported total. The `split_image` tool is executed through `studio canvas-run`.
+
 ## `ai-modeling canvas template-get`
 
 Read one Canvas template graph.
@@ -773,7 +860,7 @@ Read a model asset embedded in a Canvas template. Image assets may be unavailabl
 
 ## `ai-modeling canvas tools`
 
-Read the live creative tools available to the Canvas agent.
+Read live Canvas tools, parameters, ports and capacity, with CLI graph/execution mappings and explicit unmapped or retired nodes. Mapping is not a live execution or output-quality guarantee.
 
 ```text
 --input <json>  validated operation parameters as JSON [default: "{}"]
@@ -800,7 +887,7 @@ List creative planning sessions for a Canvas.
 
 ## `ai-modeling canvas session-create`
 
-Create a creative planning session.
+Create a new ACTIVE creative session as the project default, archiving the previous session while preserving its history. Reload the project webpage to display it.
 
 ```text
 --input <json>  validated operation parameters as JSON [default: "{}"]
@@ -815,6 +902,20 @@ Read a creative planning session.
 --input <json>  validated operation parameters as JSON [default: "{}"]
 --session-id <value>  sessionId
 ```
+
+## `ai-modeling canvas session-history`
+
+Cross-check returned session history against all six known turn statuses and exact turn details in two stable read snapshots. Reports missing, changed or reordered messages and local limits; does not claim complete server history. Read full messages with session-get.
+
+```text
+--input <json>  validated operation parameters as JSON [default: "{}"]
+--canvas-id <value>  canvasId
+--session-id <value>  sessionId
+--max-turns <value>  maxTurns (default 50, maximum 100)
+--max-messages <value>  maxMessages (default 2000, maximum 10000)
+```
+
+`observed_history_consistent` 核已返回数据，`history_complete` 保持 `null`；分页、截断或超限用 `incomplete` 明确报告。卡型统计保留服务返回的字符串或整数枚举，未知整数不转换成已知卡型。
 
 ## `ai-modeling canvas session-mode`
 
@@ -857,7 +958,7 @@ Read the creative agent result or required user choice.
 
 ## `ai-modeling canvas turn-cancel`
 
-Cancel an explicitly selected creative turn.
+Request cancellation of an explicitly selected creative turn. This command sends CancelTurn only; use turn-stop-plan before and after cancellation to identify any still-active owned runs and verify exact final states before sending StopRun.
 
 ```text
 --input <json>  validated operation parameters as JSON [default: "{}"]
@@ -887,6 +988,8 @@ List 3D Lab creative jobs for a node.
 --limit <value>  limit
 ```
 
+该查询只接受服务为该节点提供 Lab 历史的节点；其它节点可能返回 `STUDIO_REJECTED`，这表示服务拒绝了只读查询，不是空历史，也没有启动任务。先用 `canvas lab-inputs` 或 `canvas lab-plan` 核对节点和画布身份。
+
 ## `ai-modeling canvas lab-job-get`
 
 Read a 3D Lab job, artifacts and observed charged credits.
@@ -907,12 +1010,14 @@ Cancel an explicitly selected 3D Lab creative job.
 
 ## `ai-modeling canvas lab-instructions`
 
-Read the saved creative instructions attached to a Lab node.
+Read server-managed Lab instructions with save-state validation and Copy/Reuse guidance. Does not save or execute instructions.
 
 ```text
 --input <json>  validated operation parameters as JSON [default: "{}"]
 --node-id <value>  nodeId
 ```
+
+返回保留原始 `taskInstructions`，另含 `validation`（状态、版本、异常及复用阻塞）和 `cli_support`。当前网页是服务管理说明的保存，Copy 读取 `saved.instructions`，Reuse 用 `canvas lab-plan --mode reuse_instructions`；没有独立手动保存写入。合法说明状态也不证明上游输入或整个 Lab 计划就绪。
 
 ## `ai-modeling canvas review`
 
@@ -983,6 +1088,17 @@ Delete an explicitly selected Canvas project.
 --project-id <value>  projectId
 ```
 
+## `ai-modeling canvas delete-batch`
+
+Delete explicitly selected Canvas projects using the webpage's per-project batch behavior. Each project is submitted independently; successful items are kept, rejected items are reported, and an unknown write is never retried automatically.
+
+```text
+--input <json>  validated operation parameters as JSON [default: "{}"]
+--project-ids <value>  projectIds (JSON array)
+```
+
+The request is mapped to one `ProjectService/DeleteProject` call per project ID. The result contains `items` with `succeeded`, `failed`, or `unknown` status and an overall `status` of `success`, `partial`, `failed`, or `unknown`. This mirrors the webpage's `Manage → Batch Delete` orchestration; it is not a new server-side batch RPC.
+
 ## `ai-modeling canvas from-template`
 
 Create a Canvas from a template.
@@ -1021,6 +1137,18 @@ Preview which Canvas content can be shared.
 --project-id <value>  projectId
 ```
 
+## `ai-modeling canvas share-link`
+
+Read a stable project sharing snapshot and locally compose its canonical Studio Canvas URL.
+
+```text
+--input <json>  validated operation parameters as JSON [default: "{}"]
+--project-id <value>  projectId
+--locale <value>  Share-page language (en|zh) [default: "en"]
+```
+
+The URL follows the webpage route and omits referral parameters. `url_source:local_webpage_route` distinguishes it from a server-returned URL. Private projects return `access_state:blocked_private`; other recognized visibility states return `configured_for_link_access`. The command reads the project and share preview under the same account, then checks the project again. It never changes permissions. `guest_access_verified:false` remains explicit; a configured link and the preview's private-asset count do not prove anonymous access.
+
 ## `ai-modeling canvas get`
 
 Read nodes, edges, revision and node execution state.
@@ -1053,6 +1181,50 @@ Save a complete Canvas graph against an expected revision; conflicts are never o
 --edges <value>  edges
 ```
 
+## `ai-modeling canvas apply-operations`
+
+Apply the webpage Canvas incremental operation protocol with an exact base revision and operation ID. The operations are sent as `opsJson`; this command does not retry or translate local graph edits.
+
+```text
+--input <json>  validated operation parameters as JSON [default: "{}"]
+--canvas-id <value>  canvasId
+--base-revision <value>  baseRevision
+--op-id <value>  opId
+--ops <value>  ops
+--undo-of <value>  undoOf
+```
+
+`ops` 是当前图快照生成的有序操作数组（例如 `add_node`、`set_input`、`add_edge`、`add_section`）。CLI 原样序列化为 `opsJson`，不会把本地 `canvas graph-edit` 的动作猜测成网页操作；提交前应重新读取 Canvas 并保存原始 `baseRevision`，未知回执不得自动重发。
+
+## `ai-modeling canvas duplicate`
+
+Submit a saved webpage whole-project copy plan once. `projectId` is the preallocated destination identity; use `canvas duplicate-plan` to build source references and remap the graph.
+
+```text
+--input <json>  validated operation parameters as JSON [default: "{}"]
+--project-id <value>  Preallocated destination project ID from the saved copy plan, not the source project ID.
+--name <value>  name
+--ops <value>  ops
+```
+
+`ops` 原样序列化为网页 `DuplicateProject` 的 `opsJson`。请求的 `projectId` 必须是计划中新生成的目标 ID；源节点、分组和边通过各自的来源字段关联。成功回执须返回同一目标项目与对应 Canvas；之后还须读取准确副本，核对节点、连线、参数及素材。`copyError`、缺失或矛盾身份保留 `unknown`，不能据此重新生成计划或自动重发。
+
+## `ai-modeling canvas duplicate-plan`
+
+Build and save a whole-project copy request from an exact Canvas get JSON object or file. Creates destination IDs once without a remote write.
+
+```text
+--graph-path <value>  Saved GetCanvas JSON. Choose graph or graph_path.
+--graph <value>  Exact GetCanvas JSON object, optionally wrapped in the CLI result.
+--destination-path <value>  New JSON file for the exact DuplicateProject request.
+--expected-canvas-id <value>  Required source Canvas identity.
+--expected-project-id <value>  Required source project identity.
+--expected-revision <value>  Optional exact saved revision check.
+--name <value>  Name for the new project.
+```
+
+`graph` 与 `graph_path` 二选一，只接受完整 `canvas get` 响应，不接受编辑状态或 `save_input`。按网页顺序生成分组、节点、输入挂载和边，保留来源引用；含 AI 3D Lab 节点的项目和超过 1,000 项操作的计划会在落盘前拒绝。输出文件为完整原生请求，返回 `request` 对象、源 SHA、目标 ID 和节点/边映射。源 JSON 文件上限 32 MiB；结构化 CLI/MCP 输入上限 1 MiB，较大源图使用文件入口。生成的请求文件也必须不超过 1 MiB，超限在落盘前返回 `COPY_REQUEST_TOO_LARGE`，不留下无法提交的计划。`expected_*` 核对输入，不证明远端未变化；提交前重读源图。文件不得覆盖，路径规则见[使用指南](usage.md#canvas-功能发现与图编辑)。
+
 ## `ai-modeling canvas node-assets`
 
 List results for selected Canvas nodes.
@@ -1070,6 +1242,8 @@ Inspect one Canvas result asset.
 --input <json>  validated operation parameters as JSON [default: "{}"]
 --asset-id <value>  assetId
 ```
+
+网页并非所有结果都有独立详情 RPC。若服务返回 `STUDIO_REJECTED`，保留原错误并回到 `canvas node-assets` 读取准确归属，再使用对应的原件下载；不能把拒绝转换成空资产或换用最新结果。
 
 ## `ai-modeling canvas asset-select`
 
@@ -1089,6 +1263,8 @@ List result batches for a Canvas node.
 --input <json>  validated operation parameters as JSON [default: "{}"]
 --node-id <value>  nodeId
 ```
+
+批次目录仅对有批次历史的节点开放；服务对其它节点的 `STUDIO_REJECTED` 是已确认的只读能力边界，不会触发重试或付费操作。
 
 ## `ai-modeling canvas batch-select`
 
@@ -1138,13 +1314,18 @@ Stop a selected Canvas execution.
 
 ## `ai-modeling canvas graph-edit`
 
-edit a saved Canvas graph locally: copy, group, layout, expand image batches, replace uploads and persistent undo/redo; save separately
+edit Canvas get JSON or saved graph state locally: patch parameters, copy, group, layout, expand images, replace uploads and undo/redo; save separately
 
 ```text
---graph-path <value>  graph_path
+--graph-path <value>  Saved canvas get JSON, CLI result wrapper, SaveCanvas input or graph-edit state file.
 --destination-path <value>  destination_path
 --actions <value>  actions
+--expected-canvas-id <value>  Require this exact Canvas identity in the input file; does not replace it.
+--expected-project-id <value>  Require this exact project identity in the input file; does not replace it.
+--expected-revision <value>  Require this exact saved revision in the input file; does not fetch or overwrite a newer one.
 ```
+
+`patch_params` 使用 `set` 修改顶层键、`unset` 删除明确键，其余参数保留；原 `params` 仍是整体替换。输入及历史保留准确图身份和版本，输出的 `save_input` 独立交给 `canvas save`；本地编辑不隐式保存或运行。完整示例见[使用指南](usage.md)。
 
 ## `ai-modeling studio`
 
@@ -1169,18 +1350,25 @@ export an exact Studio GLB or verified static binary FBX to GLB with the webpage
 --max-credits <value>  Maximum estimated credits for the persistent export-lite authorization.
 ```
 
-结果补充：受限静态 GLB 的 root/child TRS、删除和显示名，以及 is_pbr 决定的 PBR factors 均依原 source metadata 冻结。显示名映射只按原网页引擎行为处理；`children_deleted` 可仅移除 scene 节点而保留已核原 mesh 字节。FBX、动画及复杂层级的支持范围分别见[网页前端导出](compatibility.md)，不由静态分支推及任意组合。
+结果补充：受限静态 GLB 的 root/child TRS、删除和显示名，以及 is_pbr 决定的 PBR factors 均依原 source metadata 冻结。显示名映射只按原网页引擎行为处理；`children_deleted` 可仅移除 scene 节点而保留已核原 mesh 字节。FBX、动画及复杂层级需要按输入条件分别检查，不由静态分支推及任意组合。
 
 ## `ai-modeling studio dcc-targets`
 
 list Studio DCC Bridge targets, loopback ports and recommended export settings
+
+The result includes 12 `targets` with webpage loopback ports and export presets.
+Substance 3D Painter uses `substance_painter`, port `60720`, FBX with the Blender
+preset, ZIP textures, `-y` up axis and no vertex colors. Install and start the
+corresponding Studio DCC Bridge plugin before checking or sending. Transfer and
+application import have separate receipts; missing import confirmation remains
+unknown.
 
 ## `ai-modeling studio dcc-status`
 
 check the selected local DCC Bridge handshake without importing a file
 
 ```text
---target <value>  target (blender|unity|unreal|3ds_max|maya|godot|cocos|zbrush|metatailor|roblox|sketchup)
+--target <value>  target (blender|unity|unreal|3ds_max|maya|godot|cocos|zbrush|metatailor|roblox|sketchup|substance_painter)
 --port <value>  Optional loopback plugin port; default follows the Studio DCC preset.
 --timeout-seconds <value>  timeout_seconds
 ```
@@ -1190,7 +1378,7 @@ check the selected local DCC Bridge handshake without importing a file
 send an exported model to a local Studio DCC Bridge and wait for its import receipt
 
 ```text
---target <value>  target (blender|unity|unreal|3ds_max|maya|godot|cocos|zbrush|metatailor|roblox|sketchup)
+--target <value>  target (blender|unity|unreal|3ds_max|maya|godot|cocos|zbrush|metatailor|roblox|sketchup|substance_painter)
 --port <value>  Optional loopback plugin port; default follows the Studio DCC preset.
 --timeout-seconds <value>  timeout_seconds
 --file-path <value>  file_path
@@ -1275,7 +1463,7 @@ inspect segment labels or pick the nearest face of an original static GLB
 
 ## `ai-modeling studio segmentation-edit`
 
-select, brush, paint, merge, split, rename, undo or redo segment labels locally
+add a part, select, brush, paint, merge, split, rename, undo or redo segment labels locally
 
 ```text
 --model-path <value>  Original static indexed GLB; never use a re-exported preview as the source.
@@ -1288,16 +1476,24 @@ select, brush, paint, merge, split, rename, undo or redo segment labels locally
 --actions <value>  Ordered edit actions; empty creates the initial state.
 ```
 
+`{"action":"add_part","name":"new-part"}` selects a new empty part for subsequent `brush` or `paint` actions; `name` is optional. `selected_parts` includes its name and zero face count. Repeating Add Part before painting reuses the selected empty label. Empty parts do not enter the native save payload and cannot be shown by an isolated preview until they contain faces. Undo and redo preserve the selected label and names.
+
+`actions` also accepts `{"action":"split_connectivity"}` or the same action with a `mesh_names` array. This is the browser editor's local equivalent for splitting current labels by shared-vertex connected components. The state file uses one label per vertex, so a boundary that shares a vertex with another label is rejected rather than recoloured implicitly. Repeating a split after undo chooses fresh automatic names while retaining reserved names. These actions are local-only, do not call Studio or consume credits, and the resulting state can be passed to `modification` for an explicit remote save.
+
 ## `ai-modeling studio segmentation-preview`
 
-save a colored GLB preview of segment labels without changing the original model
+save a colored GLB preview of all or isolated segment labels without changing the source, state or native save
 
 ```text
 --model-path <value>  Original static indexed GLB; never use a re-exported preview as the source.
 --state-path <value>  Previous segmentation state JSON; must match the exact source GLB.
 --source-metadata <value>  Source operator children_deleted, children_rename and children_transform_matrix; reused from state when omitted.
 --destination-path <value>  destination_path
+--labels <value>  Show only these segment labels in the local preview; does not change the saved state.
+--selected-only [boolean]  Show only the current state selection; rejects an empty selection. Defaults to all parts.
 ```
+
+`--labels '[0,2]'` 与 `--selected-only` 互斥；不传则显示全部。隔离只改变着色预览，`save_affected:false`；原始模型、标签状态、历史与后续网页保存不变。
 
 ## `ai-modeling studio uv-preview`
 
@@ -1376,6 +1572,20 @@ convert a self-contained GLB locally with Blender; no Studio request or credits
 --flatten-bottom [boolean]  flatten_bottom
 --flatten-bottom-threshold <value>  flatten_bottom_threshold
 ```
+
+## `ai-modeling studio artifact-inspect`
+
+Inspect an exact local image or self-contained GLB/GLTF: decode content, hash bytes and check dimensions, geometry, textures, skeletons and animations against optional expectations. Read-only, offline; visual and prompt acceptance still require Agent review.
+
+```text
+--file-path <value>  Exact local image or self-contained GLB/GLTF to inspect.
+--expected-sha256 <value>  Bind inspection to the SHA-256 returned by the original download.
+--expect <value>  Explicit measurable requirements; never a visual quality verdict.
+```
+
+`expect` 为 JSON 对象，可含 `kind`、`width`、`height`、`min_width`、`min_height`、`min_triangles`、`max_triangles`、`min_meshes`、`min_materials`、`textured`、`skinned`、`animation_names`、`min_animations`。检查失败通过 `requirements_status` 和逐项结果返回；结构可读或机器条件通过不等于外观符合用户要求。支持条件以命令参数和[使用指南](usage.md)为准。
+
+支持完整解码 8K PBR 贴图：每张图片所有帧合计最多 67,108,864 像素，模型全部贴图合计最多 201,326,592 像素，可容纳三张 8192×8192 贴图。超限返回 `ARTIFACT_INSPECTION_LIMIT`，不将原件判为损坏，也不缩小图片代替检查。
 
 ## `ai-modeling studio model-inspect`
 
@@ -1532,6 +1742,17 @@ download an existing Studio or Canvas asset, Lab file or UV layout without a new
 --destination-path <value>  destination_path
 ```
 
+## `ai-modeling studio asset-download-batch`
+
+Download exact existing Studio or Canvas assets using the webpage asset-page batch-export behavior. The webpage performs client-side downloads; this command adds bounded local concurrency around independent verified downloads, without creating a generation/export task or overwriting files.
+
+```text
+--items <value>  items (JSON array of exact asset-download inputs)
+--concurrency <value>  local download concurrency (1–8, default 4)
+```
+
+Each item keeps the same source context and validation as `studio asset-download`. Destinations must be unique before any network request. The result preserves item order and reports `success`, `partial`, or `failed`; failed items can be retried only with new destination paths after inspection.
+
 ## `ai-modeling studio project-edit`
 
 save project metadata as a recoverable task against the expected model version
@@ -1629,9 +1850,58 @@ export owned projects in one native batch, preserving individual receipts
 --export-vertex-colors [boolean]  export_vertex_colors
 ```
 
+## `ai-modeling studio canvas-node-stop`
+
+request stopping an active saved HolyMolly node at the checked run and revision; verify the original node execution stopped, without cancelling already incurred charges
+
+The observed response acknowledges the exact original `runId` with `status:"accepted"`. The CLI stores an `accepted_run` receipt and polls that run; a separate turn receipt retains its own identity checks. Acceptance, `stopRequestedTime`, or a `stopping` event does not prove completion. An original node ending DONE or FAILED reports `STOP_NOT_CONFIRMED`; a replaced execution reports `STOP_STATE_UNAVAILABLE`. Unknown prior submissions remain unresolved and must not be replayed.
+
+```text
+-o, --out <dir>  output directory (default ./ai-modeling-out/...)
+--no-wait  submit only; do not wait for completion
+--no-download  wait but skip downloading artifacts
+--notify  desktop notification when done
+--timeout <seconds>  watch timeout in seconds
+--name <name>  history name for @references
+-p, --param <key=value>  extra API parameter (repeatable) [default: {}]
+--request-id <id>  Studio extension: reuse the original submission intent
+--max-credits <n>  Studio extension: maximum estimated credits per step
+--dry-run  plan + validate only; no network calls, uploads or credits
+--input <json>  validated operation parameters as JSON [default: "{}"]
+--canvas-id <value>  canvas_id
+--node-id <value>  node_id
+--revision <value>  Current saved Canvas revision as a decimal string.
+--expected-run-id <value>  Exact run currently attached to this saved HolyMolly node. These guards are checked before sending; the upstream node RPC has no atomic revision/run condition.
+```
+
+## `ai-modeling studio canvas-node-retry`
+
+retry a saved HolyMolly node only when Studio marks its terminal run retryable; explicitly accept variable billing and audit the returned turn and game separately
+
+This native node operation is separate from retrying a failed Agent message with `canvas turn-plan --action retry`. No eligible live `retryable:true` node example has passed acceptance yet; a successful historical message retry does not establish native node Retry support in that account state.
+
+```text
+-o, --out <dir>  output directory (default ./ai-modeling-out/...)
+--no-wait  submit only; do not wait for completion
+--no-download  wait but skip downloading artifacts
+--notify  desktop notification when done
+--timeout <seconds>  watch timeout in seconds
+--name <name>  history name for @references
+-p, --param <key=value>  extra API parameter (repeatable) [default: {}]
+--request-id <id>  Studio extension: reuse the original submission intent
+--max-credits <n>  Studio extension: maximum estimated credits per step
+--dry-run  plan + validate only; no network calls, uploads or credits
+--input <json>  validated operation parameters as JSON [default: "{}"]
+--accept-variable-cost [boolean]  Accept Studio variable billing; no estimate or hard spending limit is available.
+--canvas-id <value>  canvas_id
+--node-id <value>  node_id
+--revision <value>  Current saved Canvas revision as a decimal string.
+--expected-run-id <value>  Exact run currently attached to this saved HolyMolly node. These guards are checked before sending; the upstream node RPC has no atomic revision/run condition.
+```
+
 ## `ai-modeling studio canvas-turn`
 
-start a Canvas agent turn with explicitly accepted variable cost
+start a Canvas agent turn with explicitly accepted variable cost; capabilities=["holy_molly"] opts into the webpage game workflow, with materials in refs and an optional game node_id; audit exact outputs before delivery
 
 ```text
 -o, --out <dir>  output directory (default ./ai-modeling-out/...)
@@ -1647,8 +1917,9 @@ start a Canvas agent turn with explicitly accepted variable cost
 --input <json>  validated operation parameters as JSON [default: "{}"]
 --accept-variable-cost [boolean]  Accept Studio variable billing; no estimate or hard spending limit is available.
 --session-id <value>  session_id
---text <value>  text
+--text <value>  Message text. Empty text requires explicit holy_molly capability, an existing HolyMolly node_id and no ordinary asset attachments.
 --mode <value>  mode (control|auto)
+--capabilities <value>  Explicit Studio Agent capabilities. Only holy_molly is mapped from the observed webpage protocol; omit for ordinary chat. Not inferred from attachments or target nodes.
 --node-id <value>  node_id
 --attachment-ids <value>  attachment_ids
 --refs <value>  Ordered attachment references preserving names, kinds and source nodes. Derives attachment_ids when omitted; if supplied, attachment_ids must match refs in the same order.
@@ -1657,7 +1928,7 @@ start a Canvas agent turn with explicitly accepted variable cost
 
 ## `ai-modeling studio canvas-continue`
 
-continue a Canvas agent turn using the requested user choice
+continue a Canvas agent turn using the requested user choice; completion still requires Canvas and artifact acceptance
 
 ```text
 -o, --out <dir>  output directory (default ./ai-modeling-out/...)
@@ -1743,12 +2014,15 @@ save per-triangle segment labels and names from inline arrays or a bound segment
 --max-credits <n>  Studio extension: maximum estimated credits per step
 --dry-run  plan + validate only; no network calls, uploads or credits
 --input <json>  validated operation parameters as JSON [default: "{}"]
+--accept-variable-cost [boolean]  explicitly accept an unquoted Studio charge under a current reviewed snapshot; omit max-credits
 --project-id <value>  project_id
 --expected-operator-id <value>  expected_operator_id
 --indices-path <value>  Segmentation editor state JSON, bound to this project/operator; alternative to inline labels.
 --part-indices <value>  Mesh name → one segment label (0–255) for each triangle in original order.
 --part-indices-name <value>  Segment label → part display name.
 ```
+
+无预报价合同及预算限制见[费用、任务与恢复](usage.md#费用任务与恢复)。
 
 ## `ai-modeling studio retry`
 
@@ -1816,6 +2090,8 @@ split a model into generated parts
 --segmentation-granularity <value>  segmentation_granularity (simple|balanced|detailed)
 --prompt <value>  prompt
 ```
+
+`-p split_by_connectivity=true` is accepted by the official compatibility contract, but the Studio web operation has no verified request field and the adapter rejects it before upload or submission. Use the local `studio segmentation-edit` `split_connectivity` action when the source GLB is available locally.
 
 ## `ai-modeling studio resegment`
 
@@ -1902,10 +2178,13 @@ import an external model into the Studio workspace
 --max-credits <n>  Studio extension: maximum estimated credits per step
 --dry-run  plan + validate only; no network calls, uploads or credits
 --input <json>  validated operation parameters as JSON [default: "{}"]
+--accept-variable-cost [boolean]  explicitly accept an unquoted Studio charge under a current reviewed snapshot; omit max-credits
 --model-path <value>  model_path
 --transform-matrix <value>  transform_matrix
 --use-original-uv [boolean]  use_original_uv
 ```
+
+无预报价合同及预算限制见[费用、任务与恢复](usage.md#费用任务与恢复)。
 
 ## `ai-modeling studio uv-generate`
 
@@ -1990,10 +2269,13 @@ apply baked per-part Magic Brush textures to the current model (may consume cred
 --max-credits <n>  Studio extension: maximum estimated credits per step
 --dry-run  plan + validate only; no network calls, uploads or credits
 --input <json>  validated operation parameters as JSON [default: "{}"]
+--accept-variable-cost [boolean]  explicitly accept an unquoted Studio charge under a current reviewed snapshot; omit max-credits
 --project-id <value>  project_id
 --expected-operator-id <value>  expected_operator_id
 --image-map <value>  image_map
 ```
+
+无预报价合同及预算限制见[费用、任务与恢复](usage.md#费用任务与恢复)。
 
 ## `ai-modeling studio motion`
 
@@ -2108,19 +2390,19 @@ text / image / multiview / native image batch → 3D models; P2 supports face-co
 --mode <value>  mode (text|image|multiview|batch)
 --prompt <value>  Text mode only; image inputs have no verified text-prompt mapping.
 --negative-prompt <value>  Text-to-model negative guidance; advisory, not a guaranteed constraint.
---export-uv [boolean]  Unwrap UVs during model generation; false returns untextured geometry without UVs when texture=false.
+--export-uv [boolean]  Request UV unwrapping during model generation; omit to retain Studio behavior. H3.5 export_uv effects remain unverified.
 --image-path <value>  image_path
 --image-asset <value>  image_asset
 --image-assets <value>  image_assets
 --image-paths <value>  image_paths
 --image-sources <value>  Mixed file/asset references for batch or multiview; multiview order is front, left, back, right with null slots.
---model-version <value>  model_version (v3.1-20260211|v3.0-20250812|v2.5-20250123|Nexus-v1.0-20260214|Nexus-v2.0-20260801)
---face-limit <value>  face_limit
+--model-version <value>  model_version (v3.5-20261108|v3.1-20260211|v3.0-20250812|v2.5-20250123|Nexus-v1.0-20260214|Nexus-v2.0-20260801)
+--face-limit <value>  Target face budget. H3.5: 20000–2000000 with standard/original geometry (default 2000000), or 20000–5000000 with detailed (default 5000000). Other versions retain default 8000 and their version-specific limits.
 --variations <value>  P2 face-count variations in one native submission; replaces top-level face_limit.
 --texture [boolean]  texture
 --pbr [boolean]  pbr
 --texture-quality <value>  Used when texture=true; the standard default is inactive otherwise.
---geometry-quality <value>  HD v3.1 only; the standard default is inactive for other model versions.
+--geometry-quality <value>  HD v3.1/H3.5: standard or detailed. H3.5 maps standard to the webpage original value; original is also accepted for H3.5. The default is inactive on older versions.
 --quad [boolean]  quad
 --visibility <value>  visibility (private|public|shareable)
 --smart-poly [boolean]  smart_poly
@@ -2128,8 +2410,8 @@ text / image / multiview / native image batch → 3D models; P2 supports face-co
 --generate-parts-level <value>  Used when generate_parts=true: coarse/simple, medium/balanced, fine/detailed.
 --t-pose [boolean]  Generate a T-pose reference in text-to-model mode.
 --symmetry [boolean]  P2 symmetry override. Omit to check the audited primary/front image like Studio; the 1.5s precheck falls back to false. Text/batch modes use false.
---model-seed <value>  model_seed
---texture-seed <value>  texture_seed
+--model-seed <value>  Requested Studio model seed; a fixed seed does not guarantee identical geometry. H3.5 seed effects remain unverified.
+--texture-seed <value>  Requested Studio texture seed; repeated seeds do not guarantee identical textures. H3.5 generation seed effects remain unverified.
 --enable-image-autofix [boolean]  Image and batch modes only.
 --texture-alignment <value>  Used when texture=true; the default is inactive otherwise.
 --delight [boolean]  Used when texture=true; the default is inactive otherwise.
@@ -2154,7 +2436,7 @@ generate model textures, PBR maps or higher-resolution textures
 --project-id <value>  project_id
 --expected-operator-id <value>  expected_operator_id
 --prompt <value>  prompt
---texture-quality <value>  Generate/upscale quality; PBR uses its fixed engine and ignores the standard default.
+--texture-quality <value>  Generation quality defaults to standard. Upscale requires explicit detailed (4K) or ultra (8K). PBR uses its fixed engine and ignores the standard default.
 --texture-seed <value>  Native texture seed. Studio stores it, but repeated seeds did not reproduce identical textures in live verification.
 --action <value>  action (generate|pbr|upscale)
 --texture-alignment <value>  Generate only; the default is inactive for PBR/upscale.
@@ -2490,6 +2772,8 @@ Delete selected image outputs from your library.
 --items <value>  items
 ```
 
+提交前逐项读取精确 `asset_id`，核对所有原始输出键；整批预检通过后才发送删除。拒绝重复目标、重复键和已失效键。空键数组仅接受服务明确返回 `output.data: []` 的资产，缺少输出结构不视为空资产。预检不是原子锁，删除后仍应读回核实实际结果；未知写入不能自动重提。
+
 ## `ai-modeling studio project-get`
 
 Inspect a Studio project, optionally at a selected operator.
@@ -2796,6 +3080,64 @@ list account assets; follow next_offset to read another page
 
 联网读取当前 Studio 账号已有的模型或图像资产，包含网页创建的素材；无需先在本机任务历史中出现。沿用返回的 `next_offset` 翻页，值为 `null` 时结束。图像输出的索引用于 `studio asset-download`；如需删除图像，先通过 `studio image-get` 取得所选输出的精确键，不能把输出索引当作删除键。
 
+模型分页按实际返回条目数推进；没有 `total` 时继续读取，直至真实空页。缺失、畸形、重复列表或矛盾的总数会明确报错，不当作空库或正常结束。图片跨页结果和分页期间的账号身份也会核对。
+
+## `ai-modeling assets groups`
+
+list local asset-library groups for the authenticated Studio account
+
+```text
+--search <text>  case-insensitive group name filter
+--offset <n>  first group offset [default: 0]
+--limit <n>  groups per page, from 1 to 200 [default: 100]
+--include-empty  include groups with no current assets
+--no-include-empty  hide groups with no current assets
+--refresh  refresh account asset pages before counting groups
+```
+
+分组成员关系保存在 `AI_MODELING_DATA_DIR/asset-groups/state.json`，按已验证 Studio 账号隔离。当前没有经过核验的 Studio 分组写接口，因此该命令不会写网页或扣费；它只读取当前模型/图片资产并统计本地分组。所有分组查询和成员写入会核对完整目录，最多读取 5,000 条资产、每种类型 100 页；目录变化、分页不完整或切换账号会明确报错。普通 `assets list` 分页不受该扫描上限约束。
+
+## `ai-modeling assets group-assets <group_id>`
+
+list members of a local asset group; use `ungrouped` for loose assets
+
+```text
+--type <type>  all, model or image [default: "all"]
+--search <text>  case-insensitive asset name/prompt filter
+--offset <n>  first member offset [default: 0]
+--limit <n>  members per page, from 1 to 200 [default: 100]
+--refresh  refresh account asset pages before reading members
+```
+
+返回的 `project_id` 与 `asset_id` 可以继续用于下载、项目编辑或 Canvas 操作；`ungrouped` 仅用于查询，移出分组使用 `group-set --ungroup`。
+
+## `ai-modeling assets group-create <name>`
+
+create or reuse a local asset group and optionally assign selected assets
+
+```text
+--assets <json>  asset references JSON array, e.g. [{"project_id":"..."}] [default: "[]"]
+```
+
+带成员创建前会重新读取账号资产，拒绝不存在的身份；同一规范化名称会复用现有分组并把所选成员移动进去。写入采用跨进程锁和原子替换，不发送 Studio 写请求。
+
+## `ai-modeling assets group-set <group_id>`
+
+move selected assets to a local group; use `--ungroup` to remove membership
+
+```text
+--assets <json>  asset references JSON array (required)
+--ungroup  remove membership instead of assigning a group
+```
+
+所有成员先完成当前账号目录校验，再一次性更新本地状态；传入不存在的分组或资产会拒绝整次写入。
+
+## `ai-modeling assets group-rename <group_id> <name>`
+
+rename a local asset group while retaining its ID and members
+
+分组名称在账号内唯一，重命名不会更改 Studio 资产名称、本地任务角色标签或来源关系。
+
 ## `ai-modeling print`
 
 hand existing Studio exports to slicers or inspect print-shop requirements
@@ -3095,4 +3437,5 @@ recent task credit usage
 list the model ids each capability accepts (local whitelist, no API call)
 
 ```text
+
 ```

@@ -66,6 +66,7 @@ async function selectedUsage(app: Application, references: string[]) {
         created_at: text(task.created_at) || null,
       });
       if (task.poll_error) errors.push({ task_id: id, error: object(task.poll_error) });
+      if (task.cost_lookup_error) errors.push({ task_id: id, error: object(task.cost_lookup_error) });
     } else if (result.reason instanceof TripoError && result.reason.code === 'JOB_NOT_FOUND')
       missed.push(selected.get(id)!);
     else errors.push({ task_id: id, error: errorResult(result.reason) });
@@ -81,10 +82,10 @@ export async function usageReport(app: Application, input: Record<string, unknow
   for (const row of history) {
     if (row.txn_type !== 'charge' || row.direction !== 'sub') continue;
     const id = text(row.operator_id);
-    if (!id) {
+    if (!id || id === '00000000-0000-0000-0000-000000000000') {
       errors.push({
         task_id: '',
-        error: { code: 'BILLING_ID_MISSING', message: 'A charge has no operator identity.' },
+        error: { code: 'BILLING_ID_MISSING', message: 'A charge has no usable operator identity.' },
       });
       continue;
     }
@@ -92,7 +93,7 @@ export async function usageReport(app: Application, input: Record<string, unknow
     const previous = grouped.get(id);
     grouped.set(id, {
       task_id: id,
-      type: text(row.operator_type) || text(row.task_type) || 'studio_transaction',
+      type: text(row.operator_type) || text(row.task_type) || text(row.sub_type) || 'studio_transaction',
       credits_consumed: previous
         ? previous.credits_consumed === null || credits === null
           ? null

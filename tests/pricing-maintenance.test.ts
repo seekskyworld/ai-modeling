@@ -26,6 +26,15 @@ function snapshot(clock = now): PriceSnapshot {
     source: 'Synthetic reviewed pricing fixture',
     credits: { GenerateBase: 10 },
     evidence: [{ url: evidenceUrl, sha256: digest(source) }],
+    scoped_reviews: {
+      studio_h35: {
+        reviewed_at: new Date(clock).toISOString(),
+        expires_at: new Date(clock + 7 * 86400000).toISOString(),
+        source: 'Synthetic H3.5 review fixture',
+        credits: { StudioH35BaseOriginal: 100 },
+        evidence: [{ url: evidenceUrl, sha256: digest(source) }],
+      },
+    },
   };
 }
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value));
@@ -191,4 +200,7 @@ test('expired reviews still cannot authorize a model quote', async (t) => {
   const quote = await new PricingService(file).quote('model', { texture: false });
   assert.equal(quote.known, false);
   assert.equal(quote.credits, undefined);
+  // 报错要说清何时过期、怎么恢复，而不是只说“过期或未来日期”。
+  assert.match(quote.explanation, /^Pricing review expired at \d{4}-\d{2}-\d{2}T/);
+  assert.match(quote.explanation, /ai-modeling pricing update/);
 });

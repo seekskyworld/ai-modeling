@@ -20,6 +20,7 @@ const target = z
       'metatailor',
       'roblox',
       'sketchup',
+      'substance_painter',
     ]),
     port: z
       .number()

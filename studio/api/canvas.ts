@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { id } from '../contracts/primitives.ts';
 import { CanvasClient, bindCanvasAccount } from './canvas-client.ts';
 import type { StudioClient } from './client.ts';
-import { sanitize, object, array, TripoError } from '../contracts/errors.ts';
+import { sanitize, object, array, text, errorResult, TripoError } from '../contracts/errors.ts';
 import { extraCanvasResources } from './canvas-extra.ts';
 import { canvasGraphIssues } from './canvas-graph.ts';
 import { eventSchema, readCanvasEvents } from './canvas-events.ts';
@@ -16,9 +16,21 @@ import { resolveCanvasExtractionPlan } from './canvas-extraction-plan.ts';
 import type { ExtractionMemory } from './canvas-extraction-memory.ts';
 import { resolveCanvasAnswerPlan } from './canvas-answer-plan.ts';
 import { resolveCanvasTurnPlan } from './canvas-turn-plan.ts';
+import { resolveCanvasTurnStopPlan } from './canvas-turn-stop-plan.ts';
+import { canvasAuditSchema, auditCanvas } from './canvas-audit.ts';
+import { canvasHistorySchema, inspectCanvasSessionHistory } from './canvas-history.ts';
+import { canvasToolCoverage } from './canvas-capabilities.ts';
+import { inspectLabTaskInstructions } from './canvas-lab-instructions.ts';
+import { inspectCanvasContext } from './canvas-context.ts';
+import { canvasShareLinkSchema, inspectCanvasShareLink } from './canvas-share.ts';
 
 const empty = z.object({}).strict();
 const project = z.object({ projectId: id }).strict();
+const projectIds = z
+  .array(id)
+  .min(1)
+  .max(100)
+  .refine((values) => new Set(values).size === values.length, 'projectIds must be unique.');
 const canvas = z.object({ canvasId: id }).strict();
 const node = z.object({ nodeId: id }).strict();
 const nodeAssets = z.array(z.record(z.string(), z.json())).max(500);
@@ -45,7 +57,14 @@ const nodeTypes = [
   'UPLOAD_CARD',
   'ANIMATION',
   'AI_3D_LAB',
+  'HOLY_MOLLY',
 ] as const;
+const canvasOps = z
+  .array(z.record(z.string().min(1), z.json()))
+  .max(1000)
+  .describe(
+    'Web Canvas operation objects. Preserve the exact operation order and IDs from the current graph.',
+  );
 export const canvasNode = z
   .object({
     id,
@@ -112,6 +131,20 @@ const spec = (
 });
 export const canvasResources: CanvasSpec[] = [
   spec(
+    'session_history',
+    'Session',
+    'GetSession',
+    canvasHistorySchema,
+    'Cross-check returned session history against the turn inventory and exact turn details in two stable read snapshots. Reports missing, changed or reordered messages and local limits; does not claim complete server history, invent pagination, answer cards or submit work. Read full messages with session-get.',
+  ),
+  spec(
+    'audit',
+    'Canvas',
+    'GetCanvas',
+    canvasAuditSchema,
+    'Audit a saved Canvas after an Agent conversation: verify exact turn/session ownership, node state, expected assets and a stable read snapshot. Read-only; does not approve REVIEW nodes, download files or accept visual quality. Inspect original artifacts before delivery.',
+  ),
+  spec(
     'events',
     'Canvas',
     'SubscribeAgentEvents',
@@ -175,6 +208,17 @@ export const canvasResources: CanvasSpec[] = [
     ),
     destructive: true,
   },
+  {
+    ...spec(
+      'delete_batch',
+      'Project',
+      'DeleteProject',
+      z.object({ projectIds }).strict(),
+      'Delete explicitly selected Canvas projects one by one and return every item result. The webpage uses the same per-project DeleteProject calls; this command never retries an unknown item.',
+      false,
+    ),
+    destructive: true,
+  },
   spec(
     'from_template',
     'Project',
@@ -206,6 +250,13 @@ export const canvasResources: CanvasSpec[] = [
     project,
     'Preview which Canvas content can be shared.',
   ),
+  spec(
+    'share_link',
+    'Project',
+    'GetProject',
+    canvasShareLinkSchema,
+    'Read a stable project sharing snapshot and locally compose its canonical Studio Canvas URL without referral parameters. Private projects return blocked_private; configured visibility does not verify guest access. Never changes visibility, copies to the clipboard or sends a message.',
+  ),
   spec('get', 'Canvas', 'GetCanvas', canvas, 'Read nodes, edges, revision and node execution state.'),
   spec('get_shared', 'Canvas', 'GetSharedCanvas', project, 'Read an accessible shared Canvas.'),
   spec(
@@ -214,6 +265,33 @@ export const canvasResources: CanvasSpec[] = [
     'SaveCanvas',
     canvasSaveSchema,
     'Save a complete Canvas graph against an expected revision; conflicts are never overwritten.',
+    false,
+  ),
+  spec(
+    'apply_operations',
+    'Canvas',
+    'ApplyCanvasOperations',
+    canvas.extend({
+      baseRevision: z.string().regex(/^\d+$/),
+      opId: id,
+      ops: canvasOps,
+      undoOf: id.optional(),
+    }),
+    'Apply the webpage Canvas incremental operation protocol with an exact base revision and operation ID. The operations are sent as opsJson; this command does not retry or translate local graph edits.',
+    false,
+  ),
+  spec(
+    'duplicate',
+    'Project',
+    'DuplicateProject',
+    project.extend({
+      projectId: id.describe(
+        'Preallocated destination project ID from the saved copy plan, not the source project ID.',
+      ),
+      name: z.string().trim().min(1).max(200),
+      ops: canvasOps,
+    }),
+    'Submit a saved webpage whole-project copy plan once. projectId is its preallocated destination identity; canvas duplicate-plan builds source references and remaps the graph. A receipt does not verify copied topology or assets; read the exact destination Canvas. Unknown writes are never retried.',
     false,
   ),
   spec(
@@ -259,20 +337,44 @@ export const canvasResources: CanvasSpec[] = [
   spec('runs', 'Run', 'ListCanvasRuns', canvas, 'List execution history for a Canvas.'),
   spec('run_stop', 'Run', 'StopRun', empty.extend({ runId: id }), 'Stop a selected Canvas execution.', false),
 ];
+const preparedCanvasReads = new Map<string, (studio: StudioClient, input: unknown) => Promise<unknown>>([
+  ['audit', auditCanvas],
+  ['share_link', inspectCanvasShareLink],
+  ['session_history', inspectCanvasSessionHistory],
+]);
+
 export async function callCanvas(
   studio: StudioClient,
   spec: CanvasSpec,
   input: unknown,
   memory?: ExtractionMemory,
 ): Promise<unknown> {
+  if (spec.name === 'tools') {
+    const result = await new CanvasClient(studio).call(spec.method, spec.schema.parse(input));
+    return sanitize({
+      ...object(result),
+      cli_support: canvasToolCoverage(result, canvasNode.shape.type.options),
+    });
+  }
+  const read = preparedCanvasReads.get(spec.name);
+  if (read) return await read(studio, input);
+  if (spec.name === 'context')
+    return await inspectCanvasContext(studio, input, canvasNode.shape.type.options);
   if (spec.name === 'turn_plan') return await resolveCanvasTurnPlan(studio, input);
+  if (spec.name === 'turn_stop_plan') return await resolveCanvasTurnStopPlan(studio, input);
   if (spec.name === 'answer_plan') return await resolveCanvasAnswerPlan(studio, input);
   if (spec.name === 'extraction_plan') return await resolveCanvasExtractionPlan(studio, input, memory);
   if (spec.name === 'texture_reference') return await resolveCanvasTextureReference(studio, input);
   if (spec.name === 'lab_inputs') return await resolveLabInputs(studio, input);
   if (spec.name === 'lab_plan') return await resolveCanvasLabPlan(studio, input);
+  if (spec.name === 'lab_instructions') {
+    const parameters = object(spec.schema.parse(input));
+    const result = await new CanvasClient(studio).call(spec.method, parameters);
+    return sanitize(inspectLabTaskInstructions(result, String(parameters.nodeId)));
+  }
   if (spec.name === 'events') return await readCanvasEvents(studio, input);
   if (spec.name === 'review') return await reviewCanvas(studio, object(spec.schema.parse(input)));
+  if (spec.name === 'delete_batch') return await deleteCanvasProjects(studio, spec.schema.parse(input));
   if (spec.name === 'template_create')
     return await createTemplate(studio, spec, object(spec.schema.parse(input)));
   if (spec.name === 'save') {
@@ -281,7 +383,105 @@ export async function callCanvas(
     const saved = await new CanvasClient(studio).call(spec.method, canvasSaveBody(graph), true);
     return sanitize({ ...object(saved), ...(await readSavedAssetRebindings(studio, graph.nodes)) });
   }
+  if (spec.name === 'apply_operations' || spec.name === 'duplicate') {
+    const parameters = object(spec.schema.parse(input));
+    const ops = array(parameters.ops);
+    delete parameters.ops;
+    return await callCanvasOps(studio, spec, parameters, ops);
+  }
   return sanitize(await new CanvasClient(studio).call(spec.method, spec.schema.parse(input), !spec.readOnly));
+}
+
+/**
+ * The webpage's Manage → Batch Delete control is an orchestration over the
+ * single-project DeleteProject RPC. Keep each item independent so a rejected
+ * or unknown write cannot be hidden by a successful sibling or retried as a
+ * whole batch.
+ */
+async function deleteCanvasProjects(studio: StudioClient, input: unknown): Promise<Record<string, unknown>> {
+  const { projectIds: ids } = z.object({ projectIds }).strict().parse(input);
+  const client = new CanvasClient(studio);
+  const results = await Promise.allSettled(
+    ids.map(
+      async (projectId) =>
+        await client.call('/tripo.canvas.api.agent.ProjectService/DeleteProject', { projectId }, true),
+    ),
+  );
+  const items = results.map((result, index) => {
+    const projectId = ids[index]!;
+    if (result.status === 'fulfilled')
+      return { project_id: projectId, status: 'succeeded', result: sanitize(result.value) };
+    const error = errorResult(result.reason);
+    return {
+      project_id: projectId,
+      status: object(error).certainty === 'unknown' ? 'unknown' : 'failed',
+      error,
+    };
+  });
+  const succeeded = items.filter((item) => item.status === 'succeeded').length;
+  const unknown = items.filter((item) => item.status === 'unknown').length;
+  const failed = items.length - succeeded - unknown;
+  const status =
+    unknown > 0 && succeeded === 0
+      ? 'unknown'
+      : succeeded === items.length
+        ? 'success'
+        : succeeded
+          ? 'partial'
+          : 'failed';
+  return {
+    status,
+    requested: ids.length,
+    succeeded,
+    failed,
+    unknown,
+    items,
+    ...(unknown > 0 || failed > 0
+      ? { next_action: 'Inspect each item; never resubmit the whole batch or any item with unknown outcome.' }
+      : {}),
+  };
+}
+
+async function callCanvasOps(
+  studio: StudioClient,
+  spec: CanvasSpec,
+  parameters: Record<string, unknown>,
+  ops: unknown[],
+): Promise<unknown> {
+  const result = object(
+    await new CanvasClient(studio).call(spec.method, { ...parameters, opsJson: JSON.stringify(ops) }, true),
+  );
+  if (spec.name === 'duplicate') {
+    const destinationProjectId = text(parameters.projectId);
+    if (result.copyError)
+      throw new TripoError(
+        'CANVAS_COPY_FAILED',
+        'DuplicateProject reported a copy error; preserve the destination identity and reconcile it without resubmitting.',
+        'unknown',
+        { destination_project_id: destinationProjectId },
+      );
+    // The webpage treats the write as successful only when both identities are
+    // returned. An HTTP success or an empty body is an unknown write, never a
+    // confirmed copy that may be retried by guessing from ListProjects.
+    const copiedProject = object(result.project);
+    const copiedProjectId = text(copiedProject.projectId);
+    const copiedCanvas = object(result.canvas);
+    const copiedCanvasId = text(copiedCanvas.canvasId);
+    if (
+      !id.safeParse(copiedProjectId).success ||
+      !id.safeParse(copiedCanvasId).success ||
+      copiedProjectId !== destinationProjectId ||
+      (copiedProject.canvasId !== undefined && copiedProject.canvasId !== copiedCanvasId) ||
+      (copiedCanvas.projectId !== undefined && copiedCanvas.projectId !== copiedProjectId)
+    )
+      throw new TripoError(
+        'CONTRACT_CHANGED',
+        'DuplicateProject returned missing, invalid or conflicting project and Canvas identities; reconcile the original request without resubmitting.',
+        'unknown',
+        { destination_project_id: destinationProjectId },
+      );
+  }
+  return sanitize(result);
 }
 
 /** CreateTemplate 的 source 字段仅标注来源，不自动复制图；必须发送已核对的完整节点/连线快照。 */

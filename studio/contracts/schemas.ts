@@ -11,6 +11,7 @@ import { advancedSchemas } from './advanced.ts';
 import { canvasAgentSchemas } from './canvas-agent.ts';
 import { exportBatchSchema } from './export-batch.ts';
 import { serviceActionSchemas } from './service-actions.ts';
+import { defaultModelFaceLimit, H35_MODEL } from './model-policy.ts';
 export { id } from './primitives.ts';
 export const DEFAULT_IMAGE_MODEL = 'gpt_image_2.5_sunburst';
 // 本机文件与已审核网页素材可出现在同一有序引用列表；空槽只适用于模型多视图。
@@ -146,17 +147,26 @@ export const imageSchema = z
     'Studio Midjourney supports text-to-image only; choose another model for image inputs.',
   );
 function validateModelFaces(
-  x: { mode?: string; model_version: string; quad: boolean; face_limit: number },
+  x: {
+    mode?: string;
+    model_version: string;
+    geometry_quality?: string;
+    quad: boolean;
+    face_limit?: number;
+  },
   ctx: z.RefinementCtx,
 ): void {
   const error = (message: string): void => ctx.addIssue({ code: 'custom', message });
+  const faceLimit = x.face_limit ?? defaultModelFaceLimit(x);
   // P2 单图 100 面的最小网页请求实测 400；UI 下限 500。文生 100 面历史成功，不能跨模式收紧。
   const range = x.model_version.startsWith('Nexus-v2')
     ? [x.mode === 'image' ? 500 : 48, x.quad ? 25000 : 50000]
     : x.model_version.startsWith('Nexus-v1')
       ? [50, 20000]
-      : [500, 2000000];
-  if (x.face_limit < range[0]! || x.face_limit > range[1]!)
+      : x.model_version === H35_MODEL
+        ? [20000, x.geometry_quality === 'detailed' ? 5000000 : 2000000]
+        : [500, 2000000];
+  if (faceLimit < range[0]! || faceLimit > range[1]!)
     error(
       `face_limit must be within ${range[0]}–${range[1]} for ${x.model_version}${x.mode ? ` ${x.mode}` : ''}${x.quad ? ' (quad)' : ''}.`,
     );
@@ -180,7 +190,7 @@ export const modelSchema = z
       .boolean()
       .optional()
       .describe(
-        'Unwrap UVs during model generation; false returns untextured geometry without UVs when texture=false.',
+        'Request UV unwrapping during model generation; omit to retain Studio behavior. H3.5 export_uv effects remain unverified.',
       ),
     image_path: z.string().optional(),
     image_asset: imageSource.optional(),
@@ -195,9 +205,24 @@ export const modelSchema = z
         'Mixed file/asset references for batch or multiview; multiview order is front, left, back, right with null slots.',
       ),
     model_version: z
-      .enum(['v3.1-20260211', 'v3.0-20250812', 'v2.5-20250123', 'Nexus-v1.0-20260214', 'Nexus-v2.0-20260801'])
+      .enum([
+        H35_MODEL,
+        'v3.1-20260211',
+        'v3.0-20250812',
+        'v2.5-20250123',
+        'Nexus-v1.0-20260214',
+        'Nexus-v2.0-20260801',
+      ])
       .default('v3.1-20260211'),
-    face_limit: z.number().int().min(48).max(2000000).default(8000),
+    face_limit: z
+      .number()
+      .int()
+      .min(48)
+      .max(5000000)
+      .optional()
+      .describe(
+        'Target face budget. H3.5: 20000–2000000 with standard/original geometry (default 2000000), or 20000–5000000 with detailed (default 5000000). Other versions retain default 8000 and their version-specific limits.',
+      ),
     variations: z
       .array(z.object({ face_limit: z.number().int().min(48).max(50000) }).strict())
       .min(2)
@@ -211,9 +236,11 @@ export const modelSchema = z
       .default('standard')
       .describe('Used when texture=true; the standard default is inactive otherwise.'),
     geometry_quality: z
-      .enum(['standard', 'detailed'])
+      .enum(['standard', 'detailed', 'original'])
       .default('standard')
-      .describe('HD v3.1 only; the standard default is inactive for other model versions.'),
+      .describe(
+        'HD v3.1/H3.5: standard or detailed. H3.5 maps standard to the webpage original value; original is also accepted for H3.5. The default is inactive on older versions.',
+      ),
     quad: z.boolean().default(false),
     visibility: z.enum(['private', 'public', 'shareable']).default('private'),
     smart_poly: z.boolean().default(false),
@@ -229,8 +256,24 @@ export const modelSchema = z
       .describe(
         'P2 symmetry override. Omit to check the audited primary/front image like Studio; the 1.5s precheck falls back to false. Text/batch modes use false.',
       ),
-    model_seed: z.number().int().min(0).max(2147483647).optional(),
-    texture_seed: z.number().int().min(0).max(2147483647).optional(),
+    model_seed: z
+      .number()
+      .int()
+      .min(0)
+      .max(2147483647)
+      .optional()
+      .describe(
+        'Requested Studio model seed; a fixed seed does not guarantee identical geometry. H3.5 seed effects remain unverified.',
+      ),
+    texture_seed: z
+      .number()
+      .int()
+      .min(0)
+      .max(2147483647)
+      .optional()
+      .describe(
+        'Requested Studio texture seed; repeated seeds do not guarantee identical textures. H3.5 generation seed effects remain unverified.',
+      ),
     enable_image_autofix: z.boolean().default(false).describe('Image and batch modes only.'),
     texture_alignment: z
       .enum(['original_image', 'geometry'])
@@ -249,8 +292,10 @@ export const modelSchema = z
     if (x.prompt !== undefined && x.mode !== 'text') error('prompt requires text-to-model mode.');
     if (x.enable_image_autofix && !['image', 'batch'].includes(x.mode))
       error('enable_image_autofix requires image or batch mode.');
-    if (x.geometry_quality !== 'standard' && x.model_version !== 'v3.1-20260211')
-      error('Non-default geometry_quality requires HD v3.1.');
+    if (x.geometry_quality !== 'standard' && !['v3.1-20260211', H35_MODEL].includes(x.model_version))
+      error('Non-default geometry_quality requires HD v3.1 or H3.5.');
+    if (x.geometry_quality === 'original' && x.model_version !== H35_MODEL)
+      error('geometry_quality=original is a Studio H3.5 alias; use standard on H3.1.');
     if (
       !x.texture &&
       (x.texture_quality !== 'standard' || x.texture_alignment !== 'original_image' || !x.delight)
@@ -258,6 +303,15 @@ export const modelSchema = z
       error('Non-default texture_quality, texture_alignment and delight require texture=true.');
     if (!x.generate_parts && x.generate_parts_level !== 'medium')
       error('Non-default generate_parts_level requires generate_parts=true.');
+  })
+  .superRefine((x, ctx) => {
+    if (x.model_version !== H35_MODEL) return;
+    const error = (message: string): void => ctx.addIssue({ code: 'custom', message });
+    if (x.quad) error('H3.5 supports triangle topology only (quad=false).');
+    if (x.texture && x.texture_quality === 'fast')
+      error('H3.5 texture_quality supports standard, detailed or ultra (2K/4K/8K).');
+    if (x.generate_parts && x.texture)
+      error('H3.5 part generation requires texture=false. Texture the resulting parts separately.');
   })
   .superRefine(validateModelFaces)
   .superRefine((x, ctx) => {
@@ -304,7 +358,8 @@ export const modelSchema = z
         'Multiview mode requires image_paths, image_assets or image_sources ordered front, left, back, right.',
       );
     if (!x.texture && x.pbr) error('PBR requires texture.');
-    if (x.quad && x.face_limit > 50000) error('Quad topology supports at most 50000 faces.');
+    if (x.quad && (x.face_limit ?? defaultModelFaceLimit(x)) > 50000)
+      error('Quad topology supports at most 50000 faces.');
   })
   .superRefine((x, ctx) => {
     if (x.t_pose && x.mode !== 'text')
@@ -493,5 +548,10 @@ export const submissionSchema = z
   })
   .strict();
 export function normalize(operation: Operation, parameters: unknown): Record<string, unknown> {
+  // Resolve the version-specific omission before fingerprints/quotes; explicit old values never change.
+  if (operation === 'model') {
+    const input = modelSchema.parse(parameters);
+    return { ...input, face_limit: input.face_limit ?? defaultModelFaceLimit(input) };
+  }
   return operationSchemas[operation].parse(parameters);
 }

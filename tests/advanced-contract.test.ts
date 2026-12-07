@@ -37,7 +37,8 @@ const ownProject = {
   is_owner: true,
   operator: { operator_id: 'op-source', status: 'success' },
 };
-test('public exports use the public route and price while other operations retain ownership checks', async () => {
+test('public exports use the public route and price while other operations retain ownership checks', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(reviewedPrices.reviewed_at) });
   const f = await fixture();
   const operations = new Operations(
     client(() => ({ ...ownProject, is_owner: false })),
@@ -174,7 +175,9 @@ test('metadata preserves other edits and rejects an unexpected model version bef
 
 test('image deletion sends per-asset output keys, not an untyped asset_ids field', async () => {
   const bodies: Record<string, unknown>[] = [];
-  const c = client((_url, body) => {
+  const c = client((url, body) => {
+    if (url.endsWith('/get_image_asset'))
+      return { asset_id: 'image', status: 'success', output: { data: [{ key: 'output-key' }] } };
     bodies.push(body);
     return {};
   });
@@ -184,7 +187,8 @@ test('image deletion sends per-asset output keys, not an untyped asset_ids field
   await assert.rejects(callResource(c, spec, { asset_ids: ['image'] }));
 });
 
-test('regeneration uses the original quantity and 4K surcharge and rejects a false model', async () => {
+test('regeneration uses the original quantity and 4K surcharge and rejects a false model', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(reviewedPrices.reviewed_at) });
   const c = client(() => ({
     asset_id: 'image',
     input: { model_version: 'flux.1_kontext_pro', amount: 3, resolution: '4K' },
@@ -194,11 +198,7 @@ test('regeneration uses the original quantity and 4K surcharge and rejects a fal
     'image_process',
     normalize('image_process', { action: 'regenerate', asset_id: 'image' }),
   );
-  const prices = new PricingService('/missing/prices.json', {
-    ...reviewedPrices,
-    reviewed_at: new Date(Date.now() - 1000).toISOString(),
-    expires_at: new Date(Date.now() + 60000).toISOString(),
-  });
+  const prices = new PricingService('/missing/prices.json', reviewedPrices);
   assert.equal((await prices.quote('image_process', input)).credits, 60);
   assert.equal((await prices.quote('image_process', { action: 'regenerate' })).known, false);
   await assert.rejects(
@@ -252,7 +252,33 @@ test('advanced operation bodies preserve the verified Studio field names', async
   }
 });
 
-test('real multiview regeneration metadata uses one reviewed multiview price despite empty image fields', async () => {
+test('official split_by_connectivity is explicit and never silently dropped by the Studio adapter', async () => {
+  const f = await fixture();
+  try {
+    const input = normalize('segment', {
+      project_id: 'source',
+      split_by_connectivity: true,
+    });
+    assert.equal(input.split_by_connectivity, true);
+    const job = f.jobs.prepare('test-account', 'segment-connectivity', 'segment', input, quote);
+    await assert.rejects(
+      new Operations(
+        client(() => ownProject),
+        [],
+      ).build(job),
+      {
+        code: 'STUDIO_CAPABILITY_UNAVAILABLE',
+      },
+    );
+    assert.equal(f.gateway.posts, 0);
+  } finally {
+    f.jobs.close();
+    await rm(f.dir, { recursive: true, force: true });
+  }
+});
+
+test('real multiview regeneration metadata uses one reviewed multiview price despite empty image fields', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(reviewedPrices.reviewed_at) });
   const asset = {
     asset_id: 'views',
     type: 'multiview_images',

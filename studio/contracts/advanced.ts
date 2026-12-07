@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { id, prompt } from './primitives.ts';
 import { partNames } from './segmentation.ts';
+import { unquotedCostConsent } from './unquoted-pricing.ts';
 const project = { project_id: id };
 const parts = z.array(z.string().min(1).max(256)).max(200).default([]);
 export const matrix = z.array(z.number().finite()).length(16);
@@ -12,6 +13,12 @@ const segmentationFields = {
   expected_operator_id: id.optional(),
   model_version: z.enum(['v1.0-20250506', 'v2.0-20260430']).default('v2.0-20260430'),
   segmentation_granularity: z.enum(['simple', 'balanced', 'detailed']).default('balanced'),
+  split_by_connectivity: z
+    .boolean()
+    .optional()
+    .describe(
+      'Official v2 segmentation option. The Studio web operation has no verified field mapping; requests using it are rejected before submission instead of silently dropping it.',
+    ),
   prompt: z
     .string()
     .trim()
@@ -21,6 +28,44 @@ const segmentationFields = {
 };
 const promptedV2 = (x: { prompt?: string; model_version: string }): boolean =>
   !x.prompt || x.model_version === 'v2.0-20260430';
+/** 内联标签与编辑器文件遵守同一命名合同；无效分区不能进入上传和收费链。 */
+function validateInlineSegments(
+  input: {
+    indices_path?: string;
+    part_indices?: Record<string, number[]>;
+    part_indices_name?: Record<string, string>;
+  },
+  ctx: z.RefinementCtx,
+): void {
+  if (input.indices_path || !input.part_indices || !input.part_indices_name) return;
+  if (!Object.keys(input.part_indices).length)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['part_indices'],
+      message: 'Provide at least one source mesh with face labels.',
+    });
+  const used = new Set(Object.values(input.part_indices).flatMap((labels) => [...new Set(labels)]));
+  const names = new Set<string>();
+  for (const label of used) {
+    const key = String(label);
+    if (!Object.hasOwn(input.part_indices_name, key)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['part_indices_name', key],
+        message: `Segment ${label} has no part name.`,
+      });
+      continue;
+    }
+    const name = input.part_indices_name[key]!;
+    if (names.has(name))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['part_indices_name', key],
+        message: 'Output part names must be unique.',
+      });
+    names.add(name);
+  }
+}
 export const advancedSchemas = {
   canvas_run: z
     .object({
@@ -48,6 +93,7 @@ export const advancedSchemas = {
   modification: z
     .object({
       ...project,
+      accept_variable_cost: unquotedCostConsent,
       expected_operator_id: id.optional(),
       indices_path: z
         .string()
@@ -58,7 +104,7 @@ export const advancedSchemas = {
         ),
       // 网页保存 Uint8Array：每个原网格按三角面顺序存部件标签，不是选中的三角面序号列表。
       part_indices: z
-        .record(z.string().min(1), z.array(z.number().int().min(0).max(255)).max(2000000))
+        .record(z.string().min(1), z.array(z.number().int().min(0).max(255)).min(1).max(2000000))
         .describe('Mesh name → one segment label (0–255) for each triangle in original order.')
         .optional(),
       part_indices_name: partNames.optional().describe('Segment label → part display name.'),
@@ -70,7 +116,8 @@ export const advancedSchemas = {
           ? x.part_indices === undefined && x.part_indices_name === undefined
           : x.part_indices !== undefined && x.part_indices_name !== undefined,
       'Choose indices_path or both part_indices and part_indices_name.',
-    ),
+    )
+    .superRefine(validateInlineSegments),
   retry: z.object({ ...project }).strict(),
 
   remesh: z
@@ -122,6 +169,7 @@ export const advancedSchemas = {
     ),
   import_model: z
     .object({
+      accept_variable_cost: unquotedCostConsent,
       model_path: z.string().min(1),
       name: z.string().min(1).max(100),
       transform_matrix: matrix.default([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
@@ -150,6 +198,7 @@ export const advancedSchemas = {
   retexture_apply: z
     .object({
       ...project,
+      accept_variable_cost: unquotedCostConsent,
       expected_operator_id: id.optional(),
       image_map: z
         .array(z.object({ part_name: z.string().max(256), image_path: z.string().min(1) }).strict())

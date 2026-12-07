@@ -8,13 +8,13 @@ The project focuses on useful, verifiable CLI and MCP access to Studio. This roa
 - Expand platform validation of private JSON credential storage, POSIX permissions, Windows ACLs and real browser sign-in.
 - Keep dependency updates, security reports and compatibility regressions actionable through the contribution workflow.
 
-## Compatibility
+## Capability maintenance
 
-- Investigate the complete preparation, submission and result chain for remaining official CLI mappings.
-- Add verified Studio capabilities using the existing command conventions.
-- Validate actual artifacts and requested effects, rather than treating accepted parameters or successful task statuses as full equivalence.
+- Investigate complete preparation, submission and result handling for requested Studio workflows.
+- Add Studio capabilities using the existing command conventions.
+- Validate artifacts and requested effects instead of treating accepted parameters or task status as a finished result.
 
-The [current compatibility list](docs/compatibility.md) is the source of truth for supported subsets, missing mappings and unresolved conditions. This roadmap does not replace that list.
+User-facing behavior belongs in the usage and command guides. Internal comparisons and evidence are kept locally under `.golutra/docs` and are not part of the release package.
 
 ## Reliability
 

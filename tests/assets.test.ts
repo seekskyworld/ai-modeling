@@ -96,7 +96,7 @@ test('model selection metadata comes from the website inventory and omits URLs a
       },
     ],
     total: 42,
-    next_offset: 30,
+    next_offset: 21,
   });
   assert.doesNotMatch(JSON.stringify(result), /private-account|private-token|private-signature|https?:\/\//);
 });
@@ -195,6 +195,26 @@ test('assets list and the structured tool return identical account images across
   assert.deepEqual(emitted, tool.structuredContent.result);
   assert.deepEqual(pages, [1, 2, 1, 2]);
   assert.equal(opened, 1);
+});
+
+test('assets list ignores presentation and profile flags added by the parent command', async () => {
+  const studio = gateway(() => ({ assets: [] }));
+  let emitted: unknown;
+  const program = new Command().exitOverride();
+  registerAssets(program, {
+    emit: (value) => {
+      emitted = value;
+    },
+    usingApp: async (run) => await run({ studio } as Application),
+  });
+  const assets = program.commands.find((command) => command.name() === 'assets')!;
+  const list = assets.commands.find((command) => command.name() === 'list')!;
+  list.option('--json').option('--quiet').option('--no-open').option('--profile <name>');
+  await program.parseAsync(
+    ['assets', 'list', '--kind', 'image', '--json', '--quiet', '--no-open', '--profile', 'isolated'],
+    { from: 'user' },
+  );
+  assert.deepEqual(emitted, { assets: [], next_offset: null });
 });
 
 test('CLI asset flags are validated before account services can open', async () => {

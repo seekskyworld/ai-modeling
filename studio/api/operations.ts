@@ -9,9 +9,10 @@ import { checkSegmentationMetadata } from '../segmentation.ts';
 import { isFileToken, loadUpload } from '../auth/uploads.ts';
 import { resolveImageTemplate } from './image-templates.ts';
 import { textureSubmission } from './texture.ts';
+import { assertTextureSource } from './texture-source.ts';
 import { needsExportTransform } from '../contracts/export-options.ts';
 import { applyModelSymmetry } from './model-symmetry.ts';
-import { isPSeries, validateModelSubmission } from '../contracts/model-policy.ts';
+import { H35_MODEL, isPSeries, validateModelSubmission } from '../contracts/model-policy.ts';
 import { referenceImageResult } from '../auth/image-admission.ts';
 import {
   assertNativeMergeSource,
@@ -26,6 +27,13 @@ export interface Submission {
   body: Record<string, unknown>;
 }
 const quality = (value: unknown): string => (value === 'ultra' ? 'extreme' : text(value));
+function modelGeometry(input: Record<string, unknown>): Record<string, unknown> {
+  if (input.model_version === H35_MODEL)
+    return {
+      geometry_quality: input.geometry_quality === 'standard' ? 'original' : input.geometry_quality,
+    };
+  return input.model_version === 'v3.1-20260211' ? { geometry_quality: input.geometry_quality } : {};
+}
 export class Operations {
   constructor(privateClient: StudioClient, roots: string[]) {
     this.client = privateClient;
@@ -108,8 +116,10 @@ export class Operations {
       imageReference: (x, f) => this.imageReference(x, f),
     });
     if (advanced) return advanced;
-    if (job.operation === 'texture')
+    if (job.operation === 'texture') {
+      assertTextureSource(input, detail);
       return await textureSubmission(input, (x, f) => this.imageReference(x, f));
+    }
     if (job.operation === 'rig') return await this.rig(input);
     if (job.operation === 'animate') return this.animate(input, detail);
     return this.export(input, detail);
@@ -191,6 +201,7 @@ export class Operations {
       face_limit: input.face_limit,
       quad: input.quad,
       visibility: input.visibility,
+      ...modelGeometry(input),
       ...(!lowPoly
         ? { texture: input.texture, smart_poly: input.smart_poly, generate_parts: input.generate_parts }
         : {}),
@@ -206,7 +217,6 @@ export class Operations {
       body.segmentation_granularity = { coarse: 'simple', medium: 'balanced', fine: 'detailed' }[
         text(input.generate_parts_level) as 'coarse' | 'medium' | 'fine'
       ];
-    if (input.model_version === 'v3.1-20260211') body.geometry_quality = input.geometry_quality;
     if (input.texture)
       Object.assign(body, {
         pbr: input.pbr,

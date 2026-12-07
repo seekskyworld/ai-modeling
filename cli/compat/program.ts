@@ -34,7 +34,11 @@ import { exportGolutraPlugin } from '../integrations/golutra-agent.ts';
 import { resourceOptions, resourceInput } from './resource-options.ts';
 import { motionPresetSchema, listMotionPresets } from '../../studio/contracts/motion-presets.ts';
 import { existingArtifactSchema } from '../../studio/api/existing-artifact.ts';
-import { downloadAccountArtifact } from '../artifacts/library-download.ts';
+import {
+  downloadAccountArtifact,
+  downloadAccountArtifacts,
+  existingArtifactBatchSchema,
+} from '../artifacts/library-download.ts';
 import { registerAi } from './ai.ts';
 import { launchMcp } from './launch.ts';
 import { applyOfficialHelp } from './help.ts';
@@ -58,6 +62,14 @@ import {
   type Application,
 } from './runtime.ts';
 import { prepareAuthentication } from '../auth/recovery.ts';
+import {
+  listTaskGroups,
+  listTaskJobs,
+  setTaskCharacter,
+  taskCharacterSetSchema,
+  taskGroupListSchema,
+  taskListSchema,
+} from '../core/task-groups.ts';
 export const emit = printResult;
 async function usingApp<T>(run: (app: Application) => Promise<T>): Promise<T> {
   const app = await createApplication();
@@ -301,16 +313,88 @@ function registerTask(program: Command): void {
     .command('list [task-ids...]')
     .description('batch-query tasks (default: recent history)')
     .option('--limit <n>', 'how many from history', Number, 10)
-    .action(async (refs: string[], flags: Flags) =>
+    .option('--offset <n>', 'history offset', Number, 0)
+    .option('--character-group-id <id>', 'filter by a local character group or ungrouped')
+    .option(
+      '--kind <kind>',
+      'filter local history by operation or task type before refreshing selected tasks',
+    )
+    .option('--status <state>', 'filter local history by one task state before refreshing selected tasks')
+    .action(async (refs: string[], flags: Flags) => {
+      const input = taskListSchema.parse({
+        limit: Number(flags.limit),
+        offset: Number(flags.offset),
+        character_group_id: flags.characterGroupId,
+        kind: flags.kind,
+        status: flags.status,
+      });
+      if (refs.length && (input.character_group_id || input.kind || input.status || input.offset !== 0))
+        throw new TripoError('INVALID_INPUT', 'History filters cannot be combined with explicit task IDs.');
       emit(
         await usingApp(async (app) => {
-          const ids = refs.length
-            ? refs
-            : app.service.jobs.list(app.service.accountRef(), Number(flags.limit)).map((j) => j.job_id);
-          return await queryTasks(app, ids);
+          if (refs.length) return await queryTasks(app, refs);
+          const history = await listTaskJobs(app.service, input);
+          const jobs = array(history.jobs).map(object);
+          const groups = new Map(jobs.map((job) => [text(job.job_id), job.character_group]));
+          const result = await queryTasks(
+            app,
+            jobs.map((job) => text(job.job_id)),
+          );
+          return {
+            ...result,
+            tasks: array(result.tasks)
+              .map(object)
+              .map((task) => ({
+                ...task,
+                character_group: groups.get(text(task.task_id)) ?? null,
+              })),
+            ...(history.total !== undefined ? { total: history.total } : {}),
+            offset: input.offset,
+            next_offset: history.next_offset,
+          };
         }),
-      ),
-    );
+      );
+    });
+  task
+    .command('groups')
+    .description('list local character groups and task counts')
+    .option('--status <state>', 'include only tasks with this state')
+    .option('--offset <n>', 'group offset', Number, 0)
+    .option('--limit <n>', 'groups per page', Number, 50)
+    .action(async (flags: Flags) => {
+      const input = taskGroupListSchema.parse({
+        statuses: flags.status === undefined ? undefined : [String(flags.status)],
+        offset: Number(flags.offset),
+        limit: Number(flags.limit),
+      });
+      emit(await usingApp(async (app) => await listTaskGroups(app.service, input)));
+    });
+  task
+    .command('group-set <task-id> [character-name]')
+    .description('assign one task ID or @reference to a local character group; use --ungroup to remove it')
+    .option('--ungroup', 'remove the task from its character group')
+    .action(async (taskId: string, characterName: string | undefined, flags: Flags) => {
+      if (flags.ungroup && characterName !== undefined)
+        throw new TripoError('INVALID_INPUT', 'Use --ungroup without a character name.');
+      const input = taskCharacterSetSchema.pick({ character_name: true }).parse({
+        character_name: flags.ungroup ? null : characterName,
+      });
+      const reference = taskId.startsWith('@')
+        ? z.string().max(256).parse(taskId)
+        : taskCharacterSetSchema.shape.task_id.parse(taskId);
+      await usingApp(async (app) => {
+        const job = resolveJob(app, reference);
+        emit(
+          await setTaskCharacter(
+            app.service,
+            taskCharacterSetSchema.parse({
+              task_id: job.job_id,
+              ...input,
+            }),
+          ),
+        );
+      });
+    });
   program
     .command('history')
     .description('recent tasks created by this CLI (@name references)')
@@ -428,6 +512,22 @@ function registerResources(program: Command): void {
       ),
     );
   resourceOptions(existingDownload, existingArtifactSchema);
+  const existingBatchDownload = studio
+    .command('asset-download-batch')
+    .description('download exact existing Studio or Canvas assets with bounded local concurrency')
+    .action(async (flags: Flags) =>
+      emit(
+        await usingApp(
+          async (app) =>
+            await downloadAccountArtifacts(
+              app.studio.client,
+              app.service,
+              resourceInput(flags, existingArtifactBatchSchema),
+            ),
+        ),
+      ),
+    );
+  resourceOptions(existingBatchDownload, existingArtifactBatchSchema);
   for (const [operation, schema] of Object.entries(operationSchemas)) {
     const cmd = common(
       studio
@@ -502,7 +602,7 @@ export function buildProgram(): Command {
       .description('turn text / images / a model file / a task ref into 3D artifacts (the magic command)')
       .option('--for <scenario>', 'scenario preset')
       .option('--then <steps>', 'processing chain, e.g. "texture,rig,convert:fbx"')
-      .option('--model <model>', 'force model version (tripo-v3.1 / tripo-p1 / tripo-p2 / ...)')
+      .option('--model <model>', 'force model version (tripo-v3.5 / tripo-v3.1 / tripo-p1 / tripo-p2 / ...)')
       .option('-n, --candidates <n>', 'generate N candidates', Number, 1)
       .option('--seed <n>', 'model_seed for reproducible geometry', Number),
   ).action(async (inputs: string[], flags: Flags) => {

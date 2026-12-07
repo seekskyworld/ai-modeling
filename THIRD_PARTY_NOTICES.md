@@ -27,7 +27,7 @@ Share template backgrounds, stickers, logo and video-credit art are downloaded o
 
 ## Studio frontend conversion runtime
 
-The optional frontend exporter loads the exact Studio-hosted `assimpjs-meshopt` JavaScript/WASM version observed in the webpage, verifies its length and SHA-256, and runs it in an isolated worker. These two external files, the webpage worker, and minified Studio application bundles are **not included** in this package or relicensed here. The caller may supply the exact verified runtime files in a directory or use the verified local cache. Availability and terms of the upstream runtime remain those of its provider. The package contains independently maintained orchestration, glTF normalization, validation and recovery code; see [frontend export boundaries](docs/compatibility.md) for its bounds.
+The optional frontend exporter loads the exact Studio-hosted `assimpjs-meshopt` JavaScript/WASM version observed in the webpage, verifies its length and SHA-256, and runs it in an isolated worker. These two external files, the webpage worker, and minified Studio application bundles are **not included** in this package or relicensed here. The caller may supply the exact verified runtime files in a directory or use the verified local cache. Availability and terms of the upstream runtime remain those of its provider. The package contains independently maintained orchestration, glTF normalization, validation and recovery code; see the frontend export section in [the usage guide](docs/usage.md) for its invocation and boundaries.
 
 ## Browser authentication dependency
 

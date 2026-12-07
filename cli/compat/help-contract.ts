@@ -5,7 +5,7 @@ export const helpContract: Record<string, { description: string; options: Record
     options: {
       '--for <scenario>': 'scenario preset: game-mobile|game-pc|film|print|ar-web|anim|toy',
       '--then <steps>': 'processing chain, e.g. "texture,rig,convert:fbx"',
-      '--model <model>': 'force model version (tripo-v3.1 / tripo-p1 / tripo-p2 / ...)',
+      '--model <model>': 'force model version (tripo-v3.5 / tripo-v3.1 / tripo-p1 / tripo-p2 / ...)',
       '-n, --candidates <n>': 'generate N candidates in parallel',
       '--seed <n>': 'model_seed for reproducible geometry',
       '--dry-run':
@@ -323,7 +323,8 @@ export const helpContract: Record<string, { description: string; options: Record
     description: 'print bundled docs (default: the LLM/agent skill map)',
     options: {
       '--llm': 'print the agent-facing SKILL.md (default)',
-      '--topic <name>': 'print a specific doc: commands/<cmd> or examples/<scenario> or common-errors',
+      '--topic <name>':
+        'print a specific doc: commands/<cmd>, examples/<scenario>, common-errors, usage or development',
     },
   },
   completion: {

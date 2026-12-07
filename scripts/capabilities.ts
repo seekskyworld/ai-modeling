@@ -93,16 +93,18 @@ const structuredInputs: Record<
     note: 'Existing direct MCP dispatcher; default toolset is studio. The documented public entry point is ai-modeling mcp.',
   },
 };
+// Public capability output points only to user-facing guides. Internal mapping
+// tables and live evidence live under the ignored .golutra/docs directory.
 const docs = {
-  basic: 'docs/compatibility.md#基本合同',
-  official: 'docs/compatibility.md#官方-cli-差异矩阵',
-  web: 'docs/compatibility.md#网页覆盖矩阵',
-  generation: 'docs/compatibility.md#生成图片与导入',
-  mesh: 'docs/compatibility.md#分割uv-与编辑',
-  lab: 'docs/compatibility.md#lab-参考编辑与后续模型',
-  exporting: 'docs/compatibility.md#导出材料与动画',
-  canvas: 'docs/compatibility.md#canvaslab-会话与模板',
-  local: 'docs/compatibility.md#本地对应交接与恢复',
+  basic: 'docs/usage.md',
+  official: 'docs/commands.md',
+  web: 'docs/usage.md',
+  generation: 'docs/commands.md',
+  mesh: 'docs/commands.md',
+  lab: 'docs/usage.md',
+  exporting: 'docs/usage.md',
+  canvas: 'docs/usage.md',
+  local: 'docs/usage.md',
 };
 const mapping = (category: MappingCategory, source: string, basis: string): Mapping => ({
   category,
@@ -155,7 +157,7 @@ function studioRoutes(studioTools: Metadata[]): Route[] {
       mapping: {
         ...mapping(
           /(?:_plan|_inputs)$/.test(spec.name) ||
-            ['texture_reference', 'review', 'save', 'template_create'].includes(spec.name)
+            ['texture_reference', 'review', 'save', 'template_create', 'share_link'].includes(spec.name)
             ? 'mixed'
             : 'studio_endpoint',
           `studio/api/canvas.ts#${spec.name}`,
@@ -175,6 +177,37 @@ function studioRoutes(studioTools: Metadata[]): Route[] {
           : 'web_frontend_local',
         `cli/local/operations.ts#${spec.name}`,
         'Local operation registry; frontend equivalents are bounded implementations, not pixel or behavior parity claims.',
+      ),
+    })),
+    ...(
+      [
+        ['assets groups', 'ai_modeling_asset_group_list'],
+        ['assets group-assets', 'ai_modeling_asset_group_assets'],
+        ['assets group-create', 'ai_modeling_asset_group_create'],
+        ['assets group-set', 'ai_modeling_asset_group_set'],
+        ['assets group-rename', 'ai_modeling_asset_group_rename'],
+      ] as const
+    ).map(([command, tool]) => ({
+      command,
+      tool,
+      mapping: mapping(
+        'mixed',
+        'cli/assets/groups.ts',
+        'Account-bound Studio catalog reads plus local asset-group membership; no Studio mutation or credits.',
+      ),
+    })),
+    ...(
+      [
+        ['task groups', 'ai_modeling_task_group_list'],
+        ['task group-set', 'ai_modeling_task_character_set'],
+      ] as const
+    ).map(([command, tool]) => ({
+      command,
+      tool,
+      mapping: mapping(
+        'local_helper',
+        'cli/core/task-groups.ts',
+        'Account-scoped local task-history groups and membership; no Studio task query, mutation, generation or credits.',
       ),
     })),
     {
@@ -261,7 +294,7 @@ function commandMapping(key: string, help: string, routes: Route[]): Mapping {
       'Local configuration, catalogue, guidance or runtime helper; may open external documentation or fetch explicit runtime resources.',
     );
   if (
-    /^(?:login$|setup$|doctor$|print(?: |$)|view$|ai(?: |$)|canvas (?:watch|upload)$|studio asset-download$)/.test(
+    /^(?:login$|setup$|doctor$|print(?: |$)|view$|ai(?: |$)|canvas (?:watch|upload)$|studio asset-download(?:-batch)?$)/.test(
       key,
     )
   )
@@ -418,6 +451,15 @@ function toolMapping(
 
 function coreToolMapping(name: string) {
   const key = name.replace(/^ai_modeling_/, '');
+  if (key === 'jobs_list')
+    return {
+      commands: ['task list'],
+      mapping: mapping(
+        'local_helper',
+        'cli/core/task-groups.ts#listTaskJobs',
+        'Filter retained local jobs by character group, operation and status for the current account. No Studio task query or mutation; related CLI task list also supports explicit task IDs with remote status refresh.',
+      ),
+    };
   if (['auth_begin', 'auth_status', 'auth_wait', 'auth_cancel'].includes(key))
     return {
       commands: [],
@@ -430,10 +472,10 @@ function coreToolMapping(name: string) {
   const categories: Partial<Record<string, MappingCategory>> = {
     motion_presets: 'local_helper',
     quote: 'local_helper',
-    jobs_list: 'local_helper',
     account_status: 'studio_endpoint',
     assets_list: 'studio_endpoint',
     asset_download: 'mixed',
+    asset_download_batch: 'mixed',
     capabilities: 'mixed',
     job_get: 'mixed',
     artifact_download: 'mixed',
@@ -445,6 +487,7 @@ function coreToolMapping(name: string) {
   const related: Record<string, string[]> = {
     motion_presets: ['studio motion-presets'],
     asset_download: ['studio asset-download'],
+    asset_download_batch: ['studio asset-download-batch'],
     account_status: ['whoami'],
     task_wait: ['task watch'],
   };
@@ -466,7 +509,6 @@ export async function generateCapabilities(root = capabilityRoot) {
   const sources = await testSources(root);
   const paths = tree.map((entry) => entry.path);
   const helps = new Map(tree.map((entry) => [entry.path, commandHelp(entry.command)]));
-  const compatibility = await readFile(path.join(root, 'docs/compatibility.md'), 'utf8');
   const commands = tree.map(({ path: key, command }) => {
     const help = helps.get(key)!;
     const mapped = commandMapping(key, help, routes);
@@ -520,7 +562,7 @@ export async function generateCapabilities(root = capabilityRoot) {
       help: commandHelp(program),
       options: program.options.map((option) => ({ flags: option.flags, description: option.description })),
     },
-    official_baseline: /`(tripo-cli [^`]+)`/.exec(compatibility)?.[1] ?? null,
+    official_baseline: null,
     scope: {
       commands:
         'All descendants of buildProgram; structured_entry_points separately lists the dispatch grammar shared with main.ts.',

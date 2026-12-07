@@ -22,7 +22,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-3da639" alt="Apache License 2.0"></a>
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%E2%89%A524-339933?logo=nodedotjs&amp;logoColor=white" alt="Node.js 24 or newer"></a>
   <a href="docs/development.md"><img src="https://img.shields.io/badge/built%20with-TypeScript-3178c6?logo=typescript&amp;logoColor=white" alt="Built with TypeScript"></a>
-  <a href="docs/compatibility.md"><img src="https://img.shields.io/badge/backend-Studio%20web-0891b2" alt="Tripo Studio web backend"></a>
+  <a href="docs/usage.md"><img src="https://img.shields.io/badge/backend-Studio%20web-0891b2" alt="Tripo Studio web backend"></a>
   <br>
   <a href="skills/ai-modeling/SKILL.md"><img src="https://img.shields.io/badge/Agent-Skill-8b5cf6" alt="Agent Skill available"></a>
   <a href="#use-with-mcp"><img src="https://img.shields.io/badge/MCP-stdio-111827" alt="MCP over stdio"></a>
@@ -48,7 +48,7 @@
 - **Build the workflow you need.** Choose operations, inputs, and output paths. No mandatory generate → texture → rig pipeline.
 - **Keep work recoverable.** Track tasks, inspect results, and resume downloads. Preserve unknown submissions for reconciliation instead of automatically resubmitting.
 
-Community maintained and independent of Tripo. Studio operations may consume credits; supported features and parameter differences are documented in the [compatibility guide](docs/compatibility.md).
+Community maintained and independent of Tripo. Studio operations may consume credits; supported workflows are documented in the [usage guide](docs/usage.md) and [command reference](docs/commands.md).
 
 ## What you can build
 
@@ -67,14 +67,16 @@ Use the [command reference](docs/commands.md) to find the right operation. Some 
 Install Node.js **24+**, then install the single runtime package from [npm](https://www.npmjs.com/package/@seekskyworld/ai-modeling):
 
 ```sh
-npm install --global @seekskyworld/ai-modeling@0.1.3
+npm install --global @seekskyworld/ai-modeling@0.1.5
 ai-modeling --version
 ai-modeling doctor --offline --json
 ```
 
 The 0.1.0 prerelease has a known native-dependency problem in global installations. Use the patched version above.
 
-The published npm version is 0.1.3. The [Unreleased fixes](CHANGELOG.md#unreleased), including the concurrent login-state read fix, are planned for the 0.1.4 source candidate and are not yet in this package. Installation examples stay on the available version until the new release passes its checks and is published.
+Version **0.1.5** adds Canvas result audits and session-history checks, refreshed pricing with explicit consent for unquoted operations, and fixes for task recovery and submission safety. Windows credential checks explicitly load the required system JSON module while retaining the controlled environment, permission checks and timeouts. See the [changelog](CHANGELOG.md) and [usage guide](docs/usage.md).
+
+Platform installation and publication results are recorded with the corresponding [Release](https://github.com/seekskyworld/ai-modeling/releases). Installation checks do not establish complete browser, Agent-host or Studio workflow acceptance.
 
 The npm package is **`@seekskyworld/ai-modeling`**; its command is **`ai-modeling`**. Choose [Skill](#use-with-a-skill) or [MCP](#use-with-mcp) below. Both use the same CLI and Studio account. An npm installation does not automatically add a Skill or configure an MCP client.
 
@@ -87,7 +89,7 @@ ai-modeling make "a small blue robot" --model tripo-p2 --dry-run --json
 
 `setup` reuses a valid saved session. When login is needed, complete passwords and verification in Chrome/Edge; no copied Token is required. Sessions are saved in private local JSON files shared by CLI and MCP for the same OS user and profile, without a system keychain. See [session storage and upgrades](docs/usage.md#本地-json-凭据) for permissions and upgrading from older versions. The dry run is local and does not submit a generation task. To generate, run the reviewed request without `--dry-run`; it uses Studio credits. Use `ai-modeling task get @last` to inspect the task or `ai-modeling task watch @last --download --out ./assets` to download its result.
 
-Prefer no global install? Run a command with `npx --yes --package @seekskyworld/ai-modeling@0.1.3 ai-modeling --version`; use the same full prefix for subsequent CLI or Skill installation commands. The MCP configuration below can use npx directly.
+Prefer no global install? Run a command with `npx --yes --package @seekskyworld/ai-modeling@0.1.5 ai-modeling --version`; use the same full prefix for subsequent CLI or Skill installation commands. The MCP configuration below can use npx directly.
 
 [Installation and login](docs/usage.md#quick-start-in-english) covers npm, [release archives](https://github.com/seekskyworld/ai-modeling/releases), platform requirements and recovery. Source contributors run `npm ci` and `npm run build`, then use `node dist/cli/main.js` in place of `ai-modeling`; building alone does not install a global command. Use `ai-modeling pricing status` to check price provenance and expiry before a paid workflow.
 
@@ -117,7 +119,7 @@ Both commands only validate and show the plan; they do not upload or generate. A
 
 The CLI is the underlying execution interface. MCP exposes its operations as tools for an agent: the agent calls MCP, and MCP invokes the CLI internally. Skills provide usage guidance, examples, and pipeline organization for the selected entry point. An agent using MCP stays with MCP tools rather than switching to shell commands. The Skill needs the runtime installed separately; no fixed business workflow is required.
 
-Version 0.1.3 uses the `@seekskyworld/ai-modeling` package, the `ai-modeling` command, `AI_MODELING_*` settings, `ai_modeling_*` tools, and `ai-modeling://auth/status`. Configure clients with these names and complete login through your selected entry point.
+Version 0.1.5 uses the `@seekskyworld/ai-modeling` package, the `ai-modeling` command, `AI_MODELING_*` settings, `ai_modeling_*` tools, and `ai-modeling://auth/status`. Configure clients with these names and complete login through your selected entry point.
 
 ### Use with a Skill
 
@@ -145,7 +147,7 @@ Add this version-pinned configuration to a client that supports `mcpServers`. It
     "ai-modeling": {
       "type": "stdio",
       "command": "npx",
-      "args": ["--yes", "--package", "@seekskyworld/ai-modeling@0.1.3", "ai-modeling", "mcp"],
+      "args": ["--yes", "--package", "@seekskyworld/ai-modeling@0.1.5", "ai-modeling", "mcp"],
       "env": {"AI_MODELING_PROFILE": "default"}
     }
   }
@@ -192,14 +194,13 @@ Terminal / scripts ────────→ CLI
 
 The CLI owns validation, authentication, task tracking, and downloads. MCP provides usage guidance and examples alongside tools that adapt CLI capabilities; its users do not need to invoke the CLI themselves. Skills load relevant guidance progressively and organize operations through the selected interface without adding a separate backend. Verified web endpoints take priority; behavior performed in the website frontend can have an explicitly documented local equivalent. Some processing needs Blender 4.5+, FFmpeg, or separately supplied conversion resources.
 
-This project does not promise complete official-CLI or website equivalence. Model behavior, permissions, pricing, and upstream endpoints can change. Review [current limitations](docs/compatibility.md) when choosing a workflow.
+Model behavior, permissions, pricing, and upstream endpoints can change. Check the [usage guide](docs/usage.md) and command help before running a workflow.
 
 ## Links
 
 - [GitHub repository](https://github.com/seekskyworld/ai-modeling) · [npm package](https://www.npmjs.com/package/@seekskyworld/ai-modeling) · [Releases](https://github.com/seekskyworld/ai-modeling/releases)
-- [Getting started](docs/usage.md) — installation, login, and daily use
-- [Command reference](docs/commands.md) — CLI commands and structured tools
-- [Compatibility](docs/compatibility.md) — supported mappings and known limits
+- [Usage guide](docs/usage.md) — installation, login, workflows and recovery
+- [Command reference](docs/commands.md) — CLI and structured tool options
 - [Agent Skill](skills/ai-modeling/SKILL.md) — instructions for your assistant
 - [Examples](examples/README.md) — MCP configuration and batch manifests
 - [Contributing](CONTRIBUTING.md) · [Support](SUPPORT.md) · [Security](SECURITY.md)
