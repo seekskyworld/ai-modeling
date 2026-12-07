@@ -389,6 +389,29 @@ export class TaskService {
         'not_submitted',
       );
   }
+  /** 仅恢复图片旧回执：复用输入/文件指纹校验，永不进入报价、领取或提交路径。 */
+  async recoverImageSubmission(
+    jobId: string,
+    requestId: string,
+    parameters: unknown,
+    rejection: string,
+  ): Promise<Record<string, unknown>> {
+    const account = this.accountRef();
+    const current = (): Job => {
+      this.requireAccount(account);
+      const job = this.jobs.find(account, requestId);
+      if (!job || job.state === 'prepared') throw new TripoError('INVALID_INPUT', rejection, 'not_submitted');
+      if (job.job_id !== jobId || job.operation !== 'image')
+        throw new TripoError('IDEMPOTENCY_CONFLICT', 'The original image request identity changed.');
+      return job;
+    };
+    const original = current();
+    const input = await this.prepareInputs('image', parameters);
+    const job = current();
+    if (fingerprint(original.input) !== fingerprint(job.input) || !sameIntent(job, 'image', input))
+      throw new TripoError('IDEMPOTENCY_CONFLICT', 'request_id already belongs to different inputs.');
+    return await this.nativeOutputView(job);
+  }
   async submit(
     operation: Operation,
     requestId: string,

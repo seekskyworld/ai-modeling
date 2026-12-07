@@ -140,6 +140,7 @@ export function taskResult(job: Record<string, unknown>): Record<string, unknown
         'intermediate_artifacts',
         'canvas_output_validation',
         'canvas_acceptance',
+        'cost_lookup_error',
         'lab_reference_edit_validation',
         'lab_projected_segment_validation',
         'source_representation',
@@ -704,7 +705,19 @@ async function submitStep(
   params: Record<string, unknown>,
   flags: Flags,
   transformAccount?: string,
+  imageRecovery?: Job,
 ): Promise<Record<string, unknown>> {
+  // 仅恢复的旧图片在报价/等待领取之前返回；不调用正常 service.submit。
+  if (imageRecovery) {
+    if (app.service.accountRef() !== imageRecovery.account_ref)
+      throw new TripoError('ACCOUNT_MISMATCH', 'The original image account changed.', 'not_submitted');
+    return await app.service.recoverImageSubmission(
+      imageRecovery.job_id,
+      requestId,
+      params,
+      step.imageOptionRecovery!.message,
+    );
+  }
   const existing = app.service.jobs.find(app.service.accountRef(), requestId);
   const quote = existing?.quote ?? (await app.service.quote(step.operation, params));
   if (
@@ -745,6 +758,7 @@ export async function executePlan(
   validatePlanCostLimit(plan, flags);
   const request = text(flags.requestId) || randomUUID();
   flags = { ...flags, requestId: request };
+  const imageRecovery = imageOptionRecoveryJob(app, plan, request);
   await preflightUnquotedPlan(app, plan, flags, request);
   assertLabReferenceEditPlan(app.service.jobs, app.service.accountRef(), request, plan);
   if (plan.labReferenceEdit) return await executeLabReferenceEdit(app, plan, flags, request);
@@ -756,13 +770,34 @@ export async function executePlan(
       ? await executeSmartSegmentAffine(app, plan, flags, request)
       : await executeSmartSegmentTransfer(app, plan, flags, request);
   }
-  return await executeSequentialPlan(app, plan, flags, request);
+  return await executeSequentialPlan(app, plan, flags, request, imageRecovery);
+}
+/** 新校验不能破坏旧命令恢复，也不能将旧归一化候选用于新提交或未完成的链。 */
+function imageOptionRecoveryJob(app: Application, plan: Plan, request: string): Job | undefined {
+  const recovery = plan.steps.find((step) => step.imageOptionRecovery)?.imageOptionRecovery;
+  if (!recovery) return;
+  if (
+    plan.steps.length !== 1 ||
+    plan.steps[0]!.operation !== 'image' ||
+    plan.labReferenceEdit ||
+    plan.multiviewEdit ||
+    plan.smartSegmentAffine ||
+    recovery.requestId !== request
+  )
+    throw new TripoError('INVALID_INPUT', recovery.message, 'not_submitted');
+  const job = app.service.jobs.find(app.service.accountRef(), `${request}-0`);
+  if (!job || job.state === 'prepared')
+    throw new TripoError('INVALID_INPUT', recovery.message, 'not_submitted');
+  if (job.operation !== 'image')
+    throw new TripoError('IDEMPOTENCY_CONFLICT', 'request_id already belongs to a different operation.');
+  return job;
 }
 async function executeSequentialPlan(
   app: Application,
   plan: Plan,
   flags: Flags,
   request: string,
+  imageRecovery?: Job,
 ): Promise<Record<string, unknown>> {
   const transformAccount = freezeSegmentExecution(app, plan, request);
   freezeSmartSegmentImage(app.service.jobs, app.service.accountRef(), plan, request);
@@ -892,7 +927,7 @@ async function executeSequentialPlan(
       if (terminal) return await stoppedPlan(app, plan, flags, terminal, previous, chain, deliveries);
       continue;
     }
-    previous = await submitStep(app, step, `${request}-${i}`, params, flags, transformAccount);
+    previous = await submitStep(app, step, `${request}-${i}`, params, flags, transformAccount, imageRecovery);
     app.service.jobs.linkStep(app.service.accountRef(), request, i, text(previous.job_id));
     if (i === plan.steps.length - 1)
       app.service.jobs.assignName(app.service.accountRef(), name, text(previous.job_id));

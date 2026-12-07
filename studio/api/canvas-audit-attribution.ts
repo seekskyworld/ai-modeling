@@ -167,8 +167,8 @@ const modelObjectContracts: Record<
   { prefixes: readonly string[]; suffix: string; evidence: NonNullable<AuditTurnAttribution['evidence']> }
 > = {
   NODE_TYPE_GENERATE_HD_MODEL: {
-    // Studio emits distinct exact original filenames for geometry-only and textured HD results.
-    prefixes: ['tripo_base_model_', 'tripo_model_'],
+    // Studio emits distinct exact original filenames for geometry-only, textured and PBR HD results.
+    prefixes: ['tripo_base_model_', 'tripo_model_', 'tripo_pbr_model_'],
     suffix: '_meshopt.glb',
     evidence: 'generate_hd_model_task_path',
   },

@@ -22,7 +22,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-3da639" alt="Apache License 2.0"></a>
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-%E2%89%A524-339933?logo=nodedotjs&amp;logoColor=white" alt="Node.js 24 or newer"></a>
   <a href="docs/development.md"><img src="https://img.shields.io/badge/built%20with-TypeScript-3178c6?logo=typescript&amp;logoColor=white" alt="Built with TypeScript"></a>
-  <a href="docs/compatibility.md"><img src="https://img.shields.io/badge/backend-Studio%20web-0891b2" alt="Tripo Studio web backend"></a>
+  <a href="docs/usage.md"><img src="https://img.shields.io/badge/backend-Studio%20web-0891b2" alt="Tripo Studio web backend"></a>
   <br>
   <a href="skills/ai-modeling/SKILL.md"><img src="https://img.shields.io/badge/Agent-Skill-8b5cf6" alt="Agent Skill available"></a>
   <a href="#接入-mcp"><img src="https://img.shields.io/badge/MCP-stdio-111827" alt="MCP over stdio"></a>
@@ -48,7 +48,7 @@
 - **流程由你决定。** 自选操作、输入文件和输出位置，不绑定“生成 → 贴图 → 绑骨”的固定步骤。
 - **任务可以追踪和恢复。** 保留任务身份、检查结果、恢复下载；提交结果不明时，不自动创建新的收费请求。
 
-这是独立维护的社区项目，与 Tripo 官方无隶属关系。Studio 操作可能消耗积分，支持条件与参数差异见[兼容说明](docs/compatibility.md)。
+这是独立维护的社区项目，与 Tripo 官方无隶属关系。Studio 操作可能消耗积分，常用流程见[使用指南](docs/usage.md)，参数见[命令参考](docs/commands.md)。
 
 ## 可以做什么
 
@@ -74,7 +74,7 @@ ai-modeling doctor --offline --json
 
 0.1.0 预发布版存在全局安装原生依赖缺失问题，请使用上方修补版本。
 
-**0.1.5** 新增画布产物验收与会话历史核对，更新审阅价格并明确无预报价操作的费用同意，修复任务恢复与提交守卫。Windows 凭据检查显式加载所需的系统 JSON 模块，保留受控环境、权限检查与超时。详见[更新记录](CHANGELOG.md)及[已验证范围](docs/compatibility.md)。
+**0.1.5** 新增画布产物验收与会话历史核对，更新审阅价格并明确无预报价操作的费用同意，修复任务恢复与提交守卫。Windows 凭据检查显式加载所需的系统 JSON 模块，保留受控环境、权限检查与超时。详见[更新记录](CHANGELOG.md)及[使用指南](docs/usage.md)。
 
 平台安装与发布结果以对应 [Release](https://github.com/seekskyworld/ai-modeling/releases) 的验收记录为准。安装检查通过不代表浏览器、Agent 宿主或全部 Studio 业务均已验收。
 
@@ -194,14 +194,15 @@ Agent → MCP 工具 → ai-modeling CLI → Tripo Studio 网页服务
 
 CLI 统一负责参数校验、登录、任务跟踪与下载；MCP 提供说明、示例与流程指导，同时把 CLI 能力适配为工具，使用 MCP 的 Agent 不需要自行调用 CLI。Skills 渐进加载相关指导并组织所选入口的操作，不另建后端。优先调用已验证的网页接口；属于网页前端计算的功能，可以提供明确标注的本地对应实现。部分处理需要 Blender 4.5+、FFmpeg 或另行提供的转换资源。
 
-当前不承诺全部官方 CLI 或网页效果等价。模型、权限、价格与上游接口可能变化，选择流程时请查阅[当前限制](docs/compatibility.md)。
+模型、权限、价格与上游接口可能变化。运行流程前请查阅[使用指南](docs/usage.md)和命令帮助。
 
 ## Links
 
 - [GitHub 仓库](https://github.com/seekskyworld/ai-modeling) · [npm 包](https://www.npmjs.com/package/@seekskyworld/ai-modeling) · [Releases](https://github.com/seekskyworld/ai-modeling/releases)
 - [使用指南](docs/usage.md) — 安装、登录与日常使用
 - [命令参考](docs/commands.md) — CLI 命令和结构化工具
-- [兼容说明](docs/compatibility.md) — 网页映射与已知限制
+- [使用指南](docs/usage.md) — 安装、登录、流程与恢复
+- [命令参考](docs/commands.md) — CLI 和结构化工具参数
 - [Agent Skill](skills/ai-modeling/SKILL.md) — 助手操作说明
 - [示例目录](examples/README.md) — MCP 配置与批处理清单
 - [贡献指南](CONTRIBUTING.md) · [支持](SUPPORT.md) · [安全](SECURITY.md)

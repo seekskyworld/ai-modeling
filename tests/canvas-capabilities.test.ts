@@ -44,7 +44,17 @@ test('Canvas directory reports new, retired, structural and mapped nodes separat
   assert.equal(byType.NODE_TYPE_HOLY_MOLLY!.create_node, true);
   assert.equal(byType.NODE_TYPE_HOLY_MOLLY!.execution_command, 'ai-modeling studio canvas-turn');
   assert.deepEqual(byType.NODE_TYPE_HOLY_MOLLY!.execution_parameters, { capabilities: ['holy_molly'] });
-  assert.equal(byType.NODE_TYPE_HOLY_MOLLY!.live_game_acceptance, 'not_completed');
+  assert.equal(byType.NODE_TYPE_HOLY_MOLLY!.live_game_acceptance, 'partial');
+  const holyLimitation = byType.NODE_TYPE_HOLY_MOLLY!.limitation!;
+  assert.match(
+    holyLimitation,
+    /game generation, targeted modification, exact HTML downloads and in-canvas gameplay/,
+  );
+  assert.match(holyLimitation, /not a complete offline game bundle/);
+  assert.match(holyLimitation, /Canvas CreateRun is not supported/);
+  assert.match(holyLimitation, /materials edges.*5415/);
+  assert.match(holyLimitation, /Native node Stop effects, service-qualified node Retry/);
+  assert.match(holyLimitation, /unresolved settlement and full dependency coverage remain unverified/);
   assert.equal(byType.NODE_TYPE_EXPORT_MODEL!.execution, 'retired');
   assert.equal(byType.NODE_TYPE_EXPORT_MODEL!.create_node, false);
   assert.equal(byType.NODE_TYPE_NEW_TOOL!.execution, 'unverified');

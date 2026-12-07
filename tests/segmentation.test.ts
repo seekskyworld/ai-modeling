@@ -19,11 +19,11 @@ import type { Config } from '../cli/core/config.ts';
 import { expandSegmentationPlan, segmentTransforms } from '../cli/compat/segmentation-plan.ts';
 import { executePlan, type Application } from '../cli/compat/runtime.ts';
 
-async function sourceGLB(file: string): Promise<void> {
+async function sourceGLB(file: string, parts = 2): Promise<void> {
   const doc = new Document(),
     buffer = doc.createBuffer(),
     scene = doc.createScene();
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < parts; i++) {
     const primitive = doc
       .createPrimitive()
       .setAttribute(
@@ -186,6 +186,232 @@ test('merge, split, rename, selection and undo/redo survive state files and reje
     applySegmentActions(geometry, restored, [{ action: 'reset' }]);
     assert.equal(restored.history.undo.length, 0);
     assert.deepEqual(restored.snapshot.selection, []);
+  } finally {
+    f.jobs.close();
+    await rm(f.dir, { recursive: true, force: true });
+  }
+});
+
+test('split_connectivity separates disconnected components without touching the source file', async () => {
+  const f = await fixture();
+  try {
+    const model = path.join(f.dir, 'model.glb');
+    await sourceGLB(model);
+    const geometry = await segmentationGeometry(model, [f.dir]);
+    const state = await loadSegmentState(geometry, undefined, []);
+    applySegmentActions(geometry, state, [
+      { action: 'merge', labels: [0, 1] },
+      { action: 'split_connectivity' },
+    ]);
+    assert.equal(state.snapshot.part_names['1'], 'part_0__component_2');
+    assert.deepEqual([...Buffer.from(state.part_indices.part_0!, 'base64')], [0, 0]);
+    assert.deepEqual([...Buffer.from(state.part_indices.part_1!, 'base64')], [1, 1]);
+    assert.deepEqual(state.snapshot.selection, [1]);
+    assert.throws(
+      () => applySegmentActions(geometry, state, [{ action: 'split_connectivity', mesh_names: ['missing'] }]),
+      { code: 'SEGMENTATION_SELECTION' },
+    );
+  } finally {
+    f.jobs.close();
+    await rm(f.dir, { recursive: true, force: true });
+  }
+});
+
+test('adding an empty brush part survives state and history without changing source labels or native save bytes', async () => {
+  const f = await fixture();
+  try {
+    const model = path.join(f.dir, 'model.glb'),
+      initialPath = path.join(f.dir, 'initial.json'),
+      emptyPath = path.join(f.dir, 'empty.json'),
+      paintedPath = path.join(f.dir, 'painted.json');
+    await sourceGLB(model);
+    const originalBytes = await readFile(model),
+      config = { ...f.service.config, outputDir: '' };
+    await local(config, 'segmentation_edit', {
+      model_path: model,
+      destination_path: initialPath,
+      project_id: 'project',
+      expected_operator_id: 'original',
+    });
+    const initial = (await readSegmentation(initialPath, [f.dir])).state;
+    const added = await local(config, 'segmentation_edit', {
+      model_path: model,
+      state_path: initialPath,
+      destination_path: emptyPath,
+      actions: [{ action: 'add_part', name: 'brush-part' }],
+    });
+    const geometry = await segmentationGeometry(model, [f.dir]),
+      empty = await loadSegmentState(geometry, emptyPath, [f.dir]);
+    assert.deepEqual(empty.snapshot.attribute_indices, initial.snapshot.attribute_indices);
+    assert.deepEqual(empty.part_indices, initial.part_indices);
+    assert.deepEqual(empty.binding, initial.binding);
+    assert.deepEqual(empty.snapshot.selection, [2]);
+    assert.equal(empty.snapshot.part_names[2], 'brush-part');
+    assert.deepEqual(added.selected_parts, [{ label: 2, name: 'brush-part', faces: 0 }]);
+    const native = (indices_path: string) =>
+      modificationFile({ project_id: 'project', indices_path }, [f.dir]);
+    assert.deepEqual(await native(emptyPath), await native(initialPath));
+    const beforeRepeat = structuredClone(empty);
+    applySegmentActions(geometry, empty, [segmentAction.parse({ action: 'add_part' })]);
+    assert.deepEqual(empty, beforeRepeat, 'repeated Add Part keeps the unused brush target identity');
+    applySegmentActions(geometry, empty, [{ action: 'undo' }]);
+    assert.deepEqual(empty.snapshot, initial.snapshot);
+    applySegmentActions(geometry, empty, [{ action: 'redo' }]);
+    assert.deepEqual(empty.snapshot, beforeRepeat.snapshot);
+    await local(config, 'segmentation_edit', {
+      model_path: model,
+      state_path: emptyPath,
+      destination_path: paintedPath,
+      actions: [{ action: 'brush', point: [2, 0, 0], brush_size: 0.01, mesh_names: ['part_0'] }],
+    });
+    const painted = (await readSegmentation(paintedPath, [f.dir])).state;
+    assert.deepEqual([...Buffer.from(painted.part_indices.part_0!, 'base64')], [2, 2]);
+    assert.equal(painted.part_indices.part_1, initial.part_indices.part_1);
+    const payload = decode(await native(paintedPath)) as {
+      part_indices: Record<string, Uint8Array>;
+      part_indices_name: Record<string, string>;
+    };
+    assert.deepEqual(payload.part_indices_name, { 1: 'part_1', 2: 'brush-part' });
+    assert.ok(payload.part_indices.part_0 instanceof Uint8Array);
+    assert.deepEqual(await readFile(model), originalBytes);
+    assert.equal(f.gateway.posts, 0);
+  } finally {
+    f.jobs.close();
+    await rm(f.dir, { recursive: true, force: true });
+  }
+});
+
+test('Add Part keeps explicit names safe and isolation cannot preview an unpainted target', async () => {
+  const f = await fixture();
+  try {
+    const model = path.join(f.dir, 'model.glb'),
+      statePath = path.join(f.dir, 'empty.json'),
+      preview = path.join(f.dir, 'empty-preview.glb');
+    await sourceGLB(model);
+    const config = { ...f.service.config, outputDir: '' };
+    await assert.rejects(
+      local(config, 'segmentation_edit', {
+        model_path: model,
+        destination_path: statePath,
+        actions: [{ action: 'add_part', name: 'part_0' }],
+      }),
+      { code: 'SEGMENTATION_NAME' },
+    );
+    await local(config, 'segmentation_edit', {
+      model_path: model,
+      destination_path: statePath,
+      reserved_names: ['ai_modeling_part_new_0'],
+      actions: [{ action: 'add_part' }],
+    });
+    const stateBytes = await readFile(statePath);
+    const empty = (await readSegmentation(statePath, [f.dir])).state;
+    assert.equal(empty.snapshot.part_names[2], 'ai_modeling_part_new_1');
+    await assert.rejects(
+      local(config, 'segmentation_preview', {
+        model_path: model,
+        state_path: statePath,
+        destination_path: preview,
+        selected_only: true,
+      }),
+      { code: 'SEGMENTATION_SELECTION' },
+    );
+    assert.deepEqual(await readFile(statePath), stateBytes);
+    await assert.rejects(readFile(preview), { code: 'ENOENT' });
+  } finally {
+    f.jobs.close();
+    await rm(f.dir, { recursive: true, force: true });
+  }
+});
+
+test('connectivity splitting after undo or reset chooses fresh automatic names and preserves replay identity', async () => {
+  const f = await fixture();
+  try {
+    const model = path.join(f.dir, 'model.glb');
+    await sourceGLB(model);
+    const geometry = await segmentationGeometry(model, [f.dir]),
+      state = await loadSegmentState(geometry, undefined, []);
+    applySegmentActions(geometry, state, [
+      { action: 'merge', labels: [0, 1] },
+      { action: 'split_connectivity' },
+    ]);
+    const first = structuredClone(state.snapshot);
+    applySegmentActions(geometry, state, [{ action: 'undo' }, { action: 'redo' }]);
+    assert.deepEqual(state.snapshot, first);
+    applySegmentActions(geometry, state, [{ action: 'undo' }, { action: 'split_connectivity' }]);
+    assert.equal(state.snapshot.part_names[1], 'part_0__component_3');
+    assert.deepEqual(state.snapshot.attribute_indices, first.attribute_indices);
+    assert.equal(state.history.redo.length, 0);
+    applySegmentActions(geometry, state, [
+      { action: 'reset' },
+      { action: 'merge', labels: [0, 1] },
+      { action: 'split_connectivity' },
+    ]);
+    assert.equal(state.snapshot.part_names[1], 'part_0__component_4');
+    assert.deepEqual(state.snapshot.attribute_indices, first.attribute_indices);
+  } finally {
+    f.jobs.close();
+    await rm(f.dir, { recursive: true, force: true });
+  }
+});
+
+test('connectivity names stay within the part name limit while skipping reserved suffixes', async () => {
+  const f = await fixture();
+  try {
+    const model = path.join(f.dir, 'model.glb');
+    await sourceGLB(model);
+    const geometry = await segmentationGeometry(model, [f.dir]),
+      state = await loadSegmentState(geometry, undefined, []),
+      longName = 'x'.repeat(256),
+      ending = '__component_2';
+    state.reserved_names.push(`${longName.slice(0, 256 - ending.length)}${ending}`);
+    applySegmentActions(geometry, state, [
+      { action: 'rename', label: 0, name: longName },
+      { action: 'merge', labels: [0, 1] },
+      { action: 'split_connectivity' },
+    ]);
+    assert.equal(state.snapshot.part_names[0], longName);
+    assert.equal(state.snapshot.part_names[1]!.length, 256);
+    assert.ok(state.snapshot.part_names[1]!.endsWith('__component_3'));
+    const firstName = state.snapshot.part_names[1];
+    applySegmentActions(geometry, state, [{ action: 'undo' }, { action: 'split_connectivity' }]);
+    assert.notEqual(state.snapshot.part_names[1], firstName);
+    assert.ok(state.snapshot.part_names[1]!.endsWith('__component_4'));
+    validateSegmentationFile(state);
+  } finally {
+    f.jobs.close();
+    await rm(f.dir, { recursive: true, force: true });
+  }
+});
+
+test('free labels are determined by actual vertex use while the 256-label boundary remains enforced', async () => {
+  const f = await fixture();
+  try {
+    const model = path.join(f.dir, 'model.glb');
+    await sourceGLB(model, 256);
+    const geometry = await segmentationGeometry(model, [f.dir]),
+      state = await loadSegmentState(geometry, undefined, []);
+    const before = structuredClone(state);
+    assert.throws(() => applySegmentActions(geometry, state, [segmentAction.parse({ action: 'add_part' })]), {
+      code: 'SEGMENTATION_LIMIT',
+    });
+    assert.deepEqual(state, before);
+    applySegmentActions(geometry, state, [
+      { action: 'merge', labels: [0, 1] },
+      segmentAction.parse({ action: 'add_part' }),
+    ]);
+    assert.deepEqual(state.snapshot.selection, [1]);
+    assert.equal(state.snapshot.part_names[1], 'ai_modeling_part_new_0');
+    applySegmentActions(geometry, state, [
+      { action: 'merge', labels: Array.from({ length: 256 }, (_, index) => index) },
+      { action: 'split_connectivity' },
+    ]);
+    assert.equal(
+      new Set(Object.values(state.part_indices).map((labels) => Buffer.from(labels, 'base64')[0])).size,
+      256,
+    );
+    assert.throws(() => applySegmentActions(geometry, state, [segmentAction.parse({ action: 'add_part' })]), {
+      code: 'SEGMENTATION_LIMIT',
+    });
   } finally {
     f.jobs.close();
     await rm(f.dir, { recursive: true, force: true });

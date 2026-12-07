@@ -23,6 +23,14 @@ const operation = (name: string, body: Record<string, unknown>): Submission => (
 });
 const pick = (input: Record<string, unknown>, keys: string[]): Record<string, unknown> =>
   Object.fromEntries(keys.filter((k) => input[k] !== undefined).map((k) => [k, input[k]]));
+function rejectUnverifiedConnectivity(input: Record<string, unknown>): void {
+  if (input.split_by_connectivity !== undefined)
+    throw new TripoError(
+      'STUDIO_CAPABILITY_UNAVAILABLE',
+      'Studio segmentation does not expose a verified split_by_connectivity request field. Use studio segmentation-edit with the split_connectivity action for the local browser-equivalent operation.',
+      'not_submitted',
+    );
+}
 /** 网页传的是每个三角面的 Uint8 标签；MessagePack 数组与 bin 不同，必须保持二进制契约。 */
 export function modificationBytes(input: Record<string, unknown>): Buffer {
   const indices = Object.fromEntries(
@@ -73,6 +81,7 @@ export async function advancedOperation(job: Job, context: AdvancedContext): Pro
       });
     case 'segment':
     case 'resegment':
+      rejectUnverifiedConnectivity(x);
       return operation(
         job.operation === 'resegment' ? 'ai_segmentation/resegment' : 'ai_segmentation',
         pick(x, ['project_id', 'model_version', 'segmentation_granularity', 'prompt', 'operator_id']),

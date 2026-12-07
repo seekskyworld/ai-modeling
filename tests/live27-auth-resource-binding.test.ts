@@ -34,7 +34,7 @@ test('resource ownership checks cannot be followed by a write after logout or a 
           reads++;
           if (logout) store.clear();
           else store.save(session('different'));
-          return Response.json({ code: 0, data: { is_owner: true } });
+          return Response.json({ code: 0, data: { id: 'controlled-project', is_owner: true } });
         }
         writes++;
         return Response.json({ code: 0, data: { updated: true } });
@@ -56,7 +56,7 @@ test('resource preparation receives the same account-bound client and never carr
   let writes = 0;
   const client = new StudioClient(store, async (_url, init) => {
     if (init.method === 'POST') writes++;
-    return Response.json({ code: 0, data: { is_owner: true } });
+    return Response.json({ code: 0, data: { id: 'controlled-project', is_owner: true } });
   });
   const spec = {
     ...rename,
@@ -83,7 +83,7 @@ test('ordinary REST resources keep cookie-only operation and can restore a missi
         assert.equal(new Headers(init.headers).get('authorization'), null);
         return Response.json({
           code: 0,
-          data: init.method === 'GET' ? { is_owner: true } : { updated: true },
+          data: init.method === 'GET' ? { id: 'controlled-project', is_owner: true } : { updated: true },
         });
       },
       undefined,

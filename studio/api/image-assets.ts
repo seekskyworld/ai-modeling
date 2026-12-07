@@ -1,21 +1,16 @@
 /** 网页图片库按页读取；CLI 公开 offset 允许非整页位置，因此至多拼接两页后切片。 */
-import { array, object, TripoError } from '../contracts/errors.ts';
+import { object, TripoError } from '../contracts/errors.ts';
 import type { StudioClient } from './client.ts';
 import { imageAssetSummary } from './asset-summary.ts';
+import { assetPageRows, bindAssetAccount, validateAssetPagination } from './asset-pages.ts';
 
 export async function imageAssets(
   client: StudioClient,
   offset: number,
   limit: number,
 ): Promise<Record<string, unknown>> {
-  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100)
-    throw new TripoError(
-      'INVALID_INPUT',
-      'Image pagination requires a nonnegative offset and a limit from 1 to 100.',
-    );
-  const account = client.credentials.load()?.accountRef;
-  if (!account) throw new TripoError('AUTH_REQUIRED', 'Sign in to Studio first.');
-  const bound = client.forAccount(account);
+  validateAssetPagination(offset, limit);
+  const bound = await bindAssetAccount(client);
   const read = async (page: number) => {
     const data = object(
       await bound.request('POST', '/v2/studio/image/image_assets', {
@@ -24,13 +19,18 @@ export async function imageAssets(
       }),
     );
     bound.credentials.load();
-    return array(data.assets).map(object);
+    return assetPageRows(data.assets, limit, 'asset_id');
   };
   const page = Math.floor(offset / limit) + 1;
   const skip = offset % limit;
   const first = await read(page);
   const last = skip > 0 && first.length === limit ? await read(page + 1) : first;
   const combined = first === last ? first : [...first, ...last];
+  if (new Set(combined.map((asset) => asset.asset_id)).size !== combined.length)
+    throw new TripoError(
+      'ASSET_LIST_CHANGED',
+      'Image pages overlap; refresh the listing before selecting assets.',
+    );
   const assets = combined.slice(skip, skip + limit).map(imageAssetSummary);
   const more = combined.length > skip + limit || last.length === limit;
   return { assets, next_offset: assets.length > 0 && more ? offset + assets.length : null };

@@ -34,7 +34,6 @@ export const requiredPackageFiles = [
   'docs/README.md',
   'docs/usage.md',
   'docs/commands.md',
-  'docs/compatibility.md',
   'docs/development.md',
   'skills/ai-modeling/SKILL.md',
   'skills/ai-modeling/references/usage.md',

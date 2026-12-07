@@ -4,9 +4,39 @@ This file records user-facing changes. Unreleased changes describe the source tr
 
 ## Unreleased
 
-## 0.1.5 — Pending release
+- Expose existing Studio controls in full MCP: P2 symmetry and face-count variations, HD part-generation granularity, text-model T-pose and texture alignment, and image amount, resolution, ratio, templates, primary-reference roles, T-pose and sketch rendering. Add image dry runs without authentication or generation. Reject conflicting active ratio/template aliases instead of silently replacing user input; preserve model defaults and request identities.
+- Recover previously submitted single-image requests that used the earlier alias precedence or ignored an edit-base flag without an image. Recovery checks the original account, task, input files and delivery intent; it cannot submit a new request or continue an unsubmitted prepared record.
+- Validate new PBR and texture-upscale submissions against known source texture state. Upscale requires an explicit 4K/8K target and cannot downgrade a known 8K source; completed and uncertain requests retain their original recovery path.
+- Validate Canvas image-generation counts and ratios again before a new run, including graph changes during preparation. Preserve semantic-split counts, saved parameters and submitted/uncertain run recovery. Correct rig specification defaults and distinguish compatibility preset policies from the live website catalog.
+- Add H3.5 to ordinary generation and full MCP, with model-specific face budgets, triangle-only validation, native geometry-quality translation and the existing Studio texture/privacy controls. Preserve P2 and older HD defaults and frozen request identities.
+- Inspect H3.5 originals with up to 5,000,000 vertices or triangles, including decoded Meshopt geometry. Retain independent file, decoded-memory, texture and scene limits; larger artifacts report an inspection limit without being classified as corrupt.
+- Remove references to nonexistent upload grant tools from the full MCP planner and model-import instructions; document the existing upload and import inputs.
+- Keep Studio REST H3.5 pricing in a separately reviewed scope, including its texture base charge, without extending the older Canvas/global review. Pricing status reports partial availability; verification and import check pinned evidence and preserve each scope's rollback boundary.
+- Add `canvas share-link` through CLI and Studio MCP: read stable account-bound sharing metadata and compose a canonical webpage URL without referral parameters. Private visibility remains blocked; guest access is never inferred from configuration.
+- Add Substance 3D Painter to the DCC Bridge targets using the webpage's port and FBX/ZIP preset, with separate transfer and application-import receipts.
+- Add empty segmentation parts for subsequent brush editing and expose their selected names and face counts. Preserve undo/redo and native payloads; fix connectivity split naming after undo/reset and with long part names.
+- Add account-scoped local asset-library grouping: list groups and members, create/reuse groups, move or ungroup model/image assets, and rename groups through CLI and MCP. Membership is stored locally with cross-process locking and atomic updates; no Studio write or credits are used.
+- Add local task character labels and group summaries through CLI/MCP, with filters applied before pagination. Labels never change frozen task inputs or paid request identity, and are not synchronized to the Studio website.
+- Preserve `task list` remote status refresh and its `tasks`/`missed` response when selecting local history. Empty asset groups, cross-process updates and account changes during catalog reads are validated through the CLI and MCP bridge.
+- Correct HolyMolly tool-discovery guidance to describe partial game acceptance and the remaining native materials, Stop/Retry and settlement limitations.
+- Add an explicit `split_by_connectivity` compatibility contract. When Studio has no verified request field, the adapter rejects before upload or submission instead of silently dropping the option; local `studio segmentation-edit` now offers a conservative `split_connectivity` browser-equivalent action for exact local GLB sources.
+- Add local segmentation preview isolation with explicit labels or the current selection, preserving the original model, edit history and native save payload.
+- Read Canvas context status from the real top-level node runs, validate snapshot identities and return executable read-only follow-up commands. Missing state remains unknown.
+- Reject empty or unnamed inline segmentation labels and duplicate used part names before uploads or paid preparation.
+- Preflight batch asset-download destinations, reject path aliases and portable case collisions, and bind all items to the starting Studio account.
+- Correct image-to-model documentation to use one image asset and clarify the five supported image ratios.
+- Add Midjourney text-to-image selection to the full MCP image contract, using the current Studio engine without pinning an upstream release number.
+- Add Canvas H3.5 parameter validation and reviewed model-specific pricing, including its 20,000–5,000,000 face range, original-geometry limit and disabled quad output. Estimates use listed prices before promotions and retain the snapshot's original expiry; older price files remain blocked. Canvas and ordinary Studio generation use separate pricing review scopes.
+- Reject malformed asset lists and contradictory pagination, advance model pages by their actual item count, and bind paginated reads to the starting account. Image deletion now checks every exact asset and output key before sending a batch.
+- Preserve numeric Agent card types and detect additional history truncation markers. Reject contradictory Canvas duplication and HolyMolly retry receipts, retaining unknown writes without replay.
+- Correct Canvas whole-project copying to use a preallocated destination project ID. Add `canvas duplicate-plan` to persist the webpage operation sequence and source mappings before a separate submission; preserve unknown copy results for read-only reconciliation.
+- Preserve Studio billing subtype labels and cost lookup errors. Treat all-zero operator IDs as unattributed charges instead of merging unrelated work into one task; incomplete totals remain unknown.
+- Inspect 8K PBR originals with explicit per-image and combined texture limits. Compute the full decoded-pixel checksum in bounded strips without resizing, and distinguish inspection limits from corrupt files.
+- Recognize H3.5 PBR model originals during Canvas provenance checks while retaining exact node, run, step, task-directory and filename matching. A run without a chat turn remains unattributed to a conversation.
 
-This candidate includes the complete changes below. The earlier 0.1.5 attempt at `634394c` stopped before any npm submission; its failure remains recorded below.
+## 0.1.5 — 2026-11-25
+
+This release includes the complete changes below. The earlier 0.1.5 attempt at `634394c` stopped before any npm submission; its failure remains recorded below.
 
 ### Added
 
@@ -168,6 +198,6 @@ The initial GitHub prerelease has a known global-install native-dependency defec
 
 ### Included capabilities
 
-The initial version includes visible browser login, shared profile-level login state, safe CLI continuation and MCP authentication status. Creative operations remain subject to the [current compatibility limits](docs/compatibility.md).
+The initial version includes visible browser login, shared profile-level login state, safe CLI continuation and MCP authentication status. Creative operations depend on the current Studio session, permissions and command guidance in [the usage guide](docs/usage.md).
 
 A release maintainer should move the relevant entries into a dated version section when a release is actually published. See [release preparation](docs/development.md).

@@ -16,7 +16,9 @@ export const textureSchema = z
     texture_quality: z
       .enum(['fast', 'standard', 'detailed', 'ultra'])
       .default('standard')
-      .describe('Generate/upscale quality; PBR uses its fixed engine and ignores the standard default.'),
+      .describe(
+        'Generation quality defaults to standard. Upscale requires explicit detailed (4K) or ultra (8K). PBR uses its fixed engine and ignores the standard default.',
+      ),
     texture_seed: z
       .number()
       .int()

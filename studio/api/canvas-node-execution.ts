@@ -238,6 +238,14 @@ export async function submitCanvasNodeExecution(
       );
     return { remote_ids: { task_id: text(result.turnId), node_execution_receipt: 'turn' } };
   }
+  // Retry has only the turn receipt contract. A contradictory acknowledgment
+  // or mixed run/turn identity cannot be promoted to a pollable new execution.
+  if (Object.hasOwn(result, 'runId') || (result.status !== undefined && result.status !== 'accepted'))
+    throw new TripoError(
+      'CONTRACT_CHANGED',
+      'Node retry receipt has an ambiguous identity or unrecognized acknowledgment; inspect without resubmitting.',
+      'unknown',
+    );
   return { remote_ids: { task_id: text(result.turnId) } };
 }
 

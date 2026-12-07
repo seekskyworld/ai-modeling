@@ -4,7 +4,7 @@ import { constants, type BigIntStats } from 'node:fs';
 import { lstat, mkdir, open, rename, rm, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import lockfile from 'proper-lockfile';
-import { priceSchema, type PriceSnapshot } from './pricing.ts';
+import { priceSchema, type PriceReview, type PriceSnapshot } from './pricing.ts';
 import { reviewedPrices } from './reviewed-prices.ts';
 import { networkFetch, type Fetcher } from './client.ts';
 import { TripoError } from '../contracts/errors.ts';
@@ -14,7 +14,7 @@ const snapshotLimit = 1024 * 1024;
 const evidenceLimit = 6 * 1024 * 1024;
 const digest = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
-export interface PricingSnapshotStatus {
+export interface PricingReviewStatus {
   state: 'current' | 'expiring' | 'expired' | 'invalid';
   usable: boolean;
   reviewed_at?: string;
@@ -25,14 +25,14 @@ export interface PricingSnapshotStatus {
   refresh_required: boolean;
   canonical_sha256?: string;
   price_key_count?: number;
+}
+export interface PricingSnapshotStatus extends PricingReviewStatus {
+  overall_state: 'current' | 'partial' | 'unavailable' | 'invalid';
+  global_usable: boolean;
+  scopes: Partial<Record<'studio_h35', PricingReviewStatus>>;
   unquoted_operations?: UnquotedOperation[];
 }
-
-export function pricingSnapshotStatus(snapshot: unknown, nowMs = Date.now()): PricingSnapshotStatus {
-  const parsed = priceSchema.safeParse(snapshot);
-  if (!parsed.success || !Number.isFinite(nowMs))
-    return { state: 'invalid', usable: false, evidence_count: 0, refresh_required: true };
-  const data = parsed.data;
+function reviewStatus(data: PriceReview, nowMs: number): PricingReviewStatus {
   const reviewed = Date.parse(data.reviewed_at),
     expires = Date.parse(data.expires_at);
   const invalid = reviewed > nowMs || expires <= reviewed || data.evidence.length === 0;
@@ -49,6 +49,42 @@ export function pricingSnapshotStatus(snapshot: unknown, nowMs = Date.now()): Pr
     refresh_required: !usable || expiring,
     canonical_sha256: digest(Buffer.from(JSON.stringify(data))),
     price_key_count: Object.keys(data.credits).length,
+  };
+}
+
+export function pricingSnapshotStatus(snapshot: unknown, nowMs = Date.now()): PricingSnapshotStatus {
+  const parsed = priceSchema.safeParse(snapshot);
+  if (!parsed.success || !Number.isFinite(nowMs))
+    return {
+      state: 'invalid',
+      usable: false,
+      evidence_count: 0,
+      refresh_required: true,
+      overall_state: 'invalid',
+      global_usable: false,
+      scopes: {},
+    };
+  const data = parsed.data,
+    global = reviewStatus(data, nowMs);
+  const scopes = data.scoped_reviews?.studio_h35
+    ? { studio_h35: reviewStatus(data.scoped_reviews.studio_h35, nowMs) }
+    : {};
+  const statuses = [global, ...Object.values(scopes)];
+  const usable = statuses.every((status) => status.usable);
+  return {
+    ...global,
+    usable,
+    global_usable: global.usable,
+    overall_state:
+      global.state === 'invalid'
+        ? 'invalid'
+        : usable
+          ? 'current'
+          : statuses.some((status) => status.usable)
+            ? 'partial'
+            : 'unavailable',
+    scopes,
+    refresh_required: statuses.some((status) => status.refresh_required),
     unquoted_operations: data.unquoted_operations ?? [],
   };
 }
@@ -185,6 +221,26 @@ function checkedUrl(input: string): URL {
   return url;
 }
 
+function checkedEvidenceUrl(input: string, scoped: boolean): URL {
+  const url = checkedUrl(input);
+  const studioBundle =
+    url.origin === 'https://tripo-webapp-assets.tripo3d.ai' &&
+    url.pathname.startsWith('/studio-prod/_nuxt/') &&
+    url.pathname.endsWith('.js');
+  const pinnedReference =
+    scoped &&
+    url.origin === 'https://raw.githubusercontent.com' &&
+    /^\/Tripo-Developer\/Tripo-Studio-MCP\/[a-f0-9]{40}\/skills\/tripo-studio-mcp\/references\/(credit-rules|generation)\.md$/.test(
+      url.pathname,
+    );
+  if (url.search || (!studioBundle && !pinnedReference))
+    throw new TripoError(
+      'INVALID_PRICING',
+      'Evidence must refer to an official Studio JavaScript bundle, or a pinned official H3.5 reference in its independent scope.',
+    );
+  return url;
+}
+
 async function downloadBytes(url: string, limit: number, fetcher: Fetcher): Promise<Buffer> {
   const source = checkedUrl(url);
   const headers: Record<string, string> = {
@@ -244,22 +300,23 @@ export async function verifyPricingBytes(
     throw new TripoError('INVALID_PRICING', 'Pricing snapshot does not match the public schema.');
   }
   const status = pricingSnapshotStatus(snapshot, options.nowMs);
-  if (!status.usable)
+  if (
+    status.state === 'invalid' ||
+    (!status.global_usable && !Object.values(status.scopes).some((scope) => scope.usable))
+  )
     throw new TripoError('PRICE_UNKNOWN', 'Pricing review is expired, future-dated or invalid.');
-  if (!snapshot.evidence.length)
-    throw new TripoError('INVALID_PRICING', 'A reviewed snapshot must include its source evidence.');
-  for (const evidence of snapshot.evidence) {
-    const url = checkedUrl(evidence.url);
-    if (
-      url.origin !== 'https://tripo-webapp-assets.tripo3d.ai' ||
-      !url.pathname.startsWith('/studio-prod/_nuxt/') ||
-      url.search ||
-      !url.pathname.endsWith('.js')
-    )
-      throw new TripoError(
-        'INVALID_PRICING',
-        'Evidence must refer to a public official Studio JavaScript bundle.',
-      );
+  const evidenceRows = [
+    ...snapshot.evidence.map((evidence) => ({ evidence, scoped: false })),
+    ...Object.values(snapshot.scoped_reviews ?? {}).flatMap((review) =>
+      review.evidence.map((evidence) => ({ evidence, scoped: true })),
+    ),
+  ];
+  const checked = new Set<string>();
+  for (const { evidence, scoped } of evidenceRows) {
+    const url = checkedEvidenceUrl(evidence.url, scoped);
+    const identity = `${url.href}:${evidence.sha256}`;
+    if (checked.has(identity)) continue;
+    checked.add(identity);
     if (options.network) {
       const source = await downloadBytes(url.href, evidenceLimit, options.fetcher ?? networkFetch);
       if (digest(source) !== evidence.sha256)
@@ -303,6 +360,10 @@ export async function installPricingSnapshot(
     }
     if (Date.parse(previous.reviewed_at) > Date.parse(verified.snapshot.reviewed_at))
       throw new TripoError('PRICING_ROLLBACK', 'A newer reviewed price snapshot is already available.');
+    const previousH35 = previous.scoped_reviews?.studio_h35;
+    const nextH35 = verified.snapshot.scoped_reviews?.studio_h35;
+    if (previousH35 && (!nextH35 || Date.parse(previousH35.reviewed_at) > Date.parse(nextH35.reviewed_at)))
+      throw new TripoError('PRICING_ROLLBACK', 'A newer Studio REST H3.5 price scope is already available.');
     const handle = await open(temporary, 'wx', 0o600);
     try {
       await handle.writeFile(bytes);

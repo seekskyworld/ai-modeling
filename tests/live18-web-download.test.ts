@@ -11,7 +11,11 @@ import { existingArtifact, existingArtifactSchema } from '../studio/api/existing
 import { canvasArtifactContent } from '../studio/api/canvas-artifact.ts';
 import { object, TripoError } from '../studio/contracts/errors.ts';
 import { downloadedContent } from '../cli/artifacts/content-validation.ts';
-import { downloadExistingArtifact } from '../cli/artifacts/library-download.ts';
+import {
+  downloadAccountArtifacts,
+  downloadExistingArtifact,
+  existingArtifactBatchSchema,
+} from '../cli/artifacts/library-download.ts';
 import { download } from '../cli/artifacts/download.ts';
 import { tinyGlb } from './helpers.ts';
 
@@ -58,6 +62,25 @@ test('new download sources require their exact context and reject unrelated iden
   ])
     assert.throws(() => parse(value));
   assert.equal(parse({ kind: 'lab_artifact', id: 'a', job_id: 'job' }).output_index, 0);
+});
+
+test('web asset-page batch export rejects duplicate local destinations before any request', async () => {
+  const input = existingArtifactBatchSchema.parse({
+    items: [
+      { kind: 'image', id: 'first', destination_path: '/tmp/same.png' },
+      { kind: 'image', id: 'second', destination_path: '/tmp/same.png' },
+    ],
+  });
+  await assert.rejects(
+    downloadAccountArtifacts(
+      clientWith(() => ({})),
+      undefined as never,
+      input,
+    ),
+    {
+      code: 'INVALID_INPUT',
+    },
+  );
 });
 
 test('Canvas node download selects the exact historical asset, never a selected replacement or thumbnail', async () => {

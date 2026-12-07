@@ -30,7 +30,7 @@ Windows PowerShell 若拒绝执行 `npm.ps1` / `npx.ps1`，可使用 `npm.cmd` /
 ```text
 ai-modeling --help
 ai-modeling docs --topic usage
-ai-modeling docs --topic compatibility
+ai-modeling docs --topic commands
 ai-modeling model convert --help
 ```
 
@@ -41,6 +41,18 @@ ai-modeling model convert --help
 Skill 可直接调用 CLI，不要求安装 MCP。用户已选择 MCP 时保持该选择，读取该客户端当前工具定义；二者使用相同运行包和基础能力，不因为 Skill 可用就重配客户端或更换账号。
 
 需要查找账号已有的网页素材时，用 `assets list --kind model|image --limit N --offset N` 分页读取；MCP 对应 `ai_modeling_assets_list`。实际调用选择一种 `kind`，沿用响应的 `next_offset`，直到返回 `null`。该清单与本机任务历史不同。图像输出索引用于下载；需要删除等操作的精确输出键时，先读取 `studio image-get`，不凭索引猜键。
+
+资产库整理使用 `assets groups` / `assets group-assets`，或 MCP 的 `ai_modeling_asset_group_list` / `ai_modeling_asset_group_assets`。创建、移动、移出和重命名分别使用 `group-create`、`group-set`、`group-set --ungroup` 和 `group-rename`，对应 `ai_modeling_asset_group_create`、`ai_modeling_asset_group_set`、`ai_modeling_asset_group_rename`。这些分组是 CLI 的本地账号隔离整理扩展，不同步成 Studio 网站文件夹：成员写入 `AI_MODELING_DATA_DIR/asset-groups/state.json`，不修改 Studio 资产、不改变任务角色、不消耗额度；写入前会重新核对当前账号的 `project_id` / `asset_id`。
+
+任务历史角色分组使用 `task group-set TASK_ID "角色名"`、`task groups` 和 `task list --character-group-id GROUP_ID`，或 Studio MCP 的 `ai_modeling_task_character_set`、`ai_modeling_task_group_list`；`ai_modeling_jobs_list` 也支持 `character_group_id`、`kind`、`status` 筛选。它与资产分组分开保存到 `AI_MODELING_DATA_DIR/task-groups/state.json`，只更新当前账号的本地标签，不能修改冻结 Studio 输入、任务 `input_hash` 或账单。使用 `--ungroup` / `character_name:null` 清除归属；缺少准确任务 ID 时先分页读取 `ai_modeling_jobs_list`，不要按提示词猜任务。任务分组统计/筛选最多扫描 5,000 条保留历史；普通分页不受此扫描限制。角色标签不自动推断或继承，资产分组与任务分组不会自动关联。
+
+资产列表缺失或畸形会报错，不能据此报告空库。图片删除会预检整批精确资产和输出键；空键仅接受明确空输出，未知写入不重提，删除结果须另行读回。当前源码的普通生成、full MCP 与 Canvas 均有 H3.5 参数入口。普通 CLI 用 `--model H3.5`，full MCP 用 `model:"H3.5"`；`standard`/网页别名 `original` 默认及上限为 200 万面，`detailed` 为 500 万面，最低 2 万面且仅三角面。兼容入口的 `texture_quality=extreme` 选择网页 8K 档，不保证全部 PBR 通道都是 8K。普通生成与 Canvas 的默认值及价格审阅分别处理，旧价表缺键或过期仍阻止相应入口；折扣与实际账单另验。full MCP 可选择 `model: "midjourney"` 文生图，不接受参考图或承诺固定上游版本。
+
+full MCP 生图还可控制 `amount/resolution/scale`、模板、T-pose 与草图渲染；`inputs` 默认是有序参考组，`edit_base:true` 才把首图作为主图，仍计入总数。不要用冲突的比例或模板别名覆盖原意图。full 建模入口支持 P2 `symmetry/variations` 及支持分部件的 HD `generate_parts_level`，仍经 CLI 按模型校验。原生 `studio texture --action upscale` 要显式指定 `texture_quality=detailed`（4K）或 `ultra`（8K）；新提交拒绝无纹理来源和已确认 8K→4K 的降级。先读实际工具 schema，不把网页主站、Canvas 与兼容 CLI 的默认值混用。
+
+full 生图工具也支持 `dry_run:true`，可在未登录时先取得参数校验与计划，不上传或创建生成任务。返回的 `estimated_credits:null` 是未报价，不是免费。
+
+full 文本建模与计划入口的 `generation` 还可使用 `t_pose`、`texture_alignment`。前者用于文字生成；后者在 P1/P2 的独立贴图步骤继续传递。不要把贴图对齐当作模型视角对齐，或把显式缩放当作尚未映射的自动真实尺寸推断。
 
 ## 网页登录
 
@@ -72,6 +84,8 @@ Skill 可直接调用 CLI，不要求安装 MCP。用户已选择 MCP 时保持�
 
 CLI 的 `pricing status` 离线显示来源、到期时间和刷新需求。维护源为 [reviewed-prices.json](https://github.com/seekskyworld/ai-modeling/blob/main/studio/api/reviewed-prices.json)。已有授权允许更新时，从对应 Release 取得审阅提交或标签及文件 SHA-256，使用固定提交的 raw.githubusercontent.com URL 调用 `pricing update HTTPS_URL --sha256 SHA256`；本地文件可用 `pricing verify/import FILE --sha256 SHA256 --network`。工具强制摘要与官方证据校验，不自动信任可变 main，不自动续期；不能把自行计算的下载摘要代替维护者发布值。选择 MCP 时保留入口，当前工具集没有价格维护能力则报告需维护者更新运行环境，不改跑 shell。
 
+`overall_state: "partial"` 表示只有部分能力的价格审阅有效；按 `global_usable` 与 `scopes.studio_h35` 判断实际入口，不把 H3.5 的独立有效期用于 Canvas、其它模型或后续处理。H3.5 的 `smart_poly=true`、`enable_image_autofix=true` 尚无独立计价证据，未知报价不能当作免费。种子、UV 或其它选项进入请求也不证明其效果已经验证。
+
 `--max-credits` / `max_estimated_credits` 是估算门槛，不是服务端硬扣费上限。多步骤可能分别收费；已有的用户费用授权持续有效，按实际范围设置同意参数。
 
 当前有效审阅快照仅对 `import_model`、`modification`、`retexture_apply` 声明无数值预报价。需要这些步骤时，已获相应费用授权的调用可显式设置 `accept_variable_cost:true`；兼容处理命令使用 `-p accept_variable_cost=true`；Studio 结构化工具放在 `parameters` 内，full MCP 的对应处理工具使用顶层 `accept_variable_cost:true`。必须省略 `--max-credits` / `max_estimated_credits`，包括 0；数字阈值无法限制未知金额，会返回 `UNQUOTED_BUDGET_UNSUPPORTED`。这不是免费估算或扣费上限，不使过期快照有效，也不适用于其它未知价格。整条链会在首个上传/收费前检查这些步骤，执行各步时再验证；恢复已提交任务仍沿原身份。旧七步仿射链中从未冻结的导入/合并步骤可显式接受未知费用；已有 prepared/input/scale 冻结记录且原意图未含同意时，保留 `UNQUOTED_CONSENT_FROZEN`，不能改原身份或换请求重提，须等有效数值报价恢复。
@@ -91,6 +105,8 @@ default MCP 的 `ai_modeling_make` 顶层 `accept_variable_cost:true` 只授权�
 
 ## Canvas 结果检查
 
+整项目复制先用 `canvas duplicate-plan`；MCP 可将 `ai_modeling_canvas_get` 的完整结果作为 `graph` 输入，或使用已保存的 `graph_path`，两者二选一。计划写入调用方指定的新文件，并返回相同的 `request`，供 `ai_modeling_canvas_duplicate` 单次提交。核对准确新项目、Canvas、节点、连线及素材；未知写不换目标 ID 或自动重发，含 AI 3D Lab 的项目会提前拒绝。图读取、复制计划和提交分别调用，不把计划生成当复制成功。
+
 HolyMolly 的新消息使用显式 `capabilities:["holy_molly"]`，素材通过准确 `refs` / `attachment_ids`，不接新 materials 图边；独立上传需当前项目 READY，节点结果需准确 node_id + asset_id。修改已有游戏传目标 `node_id`，准备入口 `canvas turn-plan` 则使用 `nodeId`。最终空正文只允许显式能力、已保存 Holy 目标且无普通附件；低层仍须传 `text:""`。它需要独立可变费用授权，不使用普通 `canvas-run`。Holy 历史 retry 只有服务原消息明确记录能力与准确目标且通过当前画布校验时才能准备；缺目标返回 `retry_holy_molly_target_unknown`。不能手补 nodeId/capabilities，CLI 已有 job 继续按原身份恢复。
 
 0.1.5 提供的 `studio canvas-node-stop/canvas-node-retry` 仅作用于已保存 Holy 节点，要求 canvas_id/node_id/expected_run_id 和十进制字符串 revision；先查实际 schema。stop 不要求新生成预算，原账单不归零；retry 要求 retryable=true、原节点/运行终态及 accept_variable_cost=true。持久 job 和预检不构成上游原子条件，未知写不重提，也无可验证的未知回执对账绑定。这是网页协议映射，尚未完成真实节点 stop/retry 验收；完整流程见下方流水线。
@@ -107,6 +123,8 @@ Holy 审计使用 `expect.kind:"html"` 和准确资产身份；HTML 优先按当
 
 具体命令与状态处理按需读取[画布交付验收](pipelines.md#canvas-agent-交付验收)。MCP 用户使用 Studio 工具集和共用指南，不为此改用 shell；只读检查、下载和本地检查不新建创作任务，修正或重新生成仍按原授权范围执行。
 
+原件检查支持三张 8192×8192 的 PBR 贴图；单图所有帧最多 67,108,864 像素，模型贴图总计最多 201,326,592 像素。`ARTIFACT_INSPECTION_LIMIT` 是检查能力限制，保留原件和任务身份，不重新生成或用缩小图片充作原件验收。
+
 ## 失败与恢复
 
 `request_id` 不是 `task get/watch` 接受的任务 ID。先从原输出或历史确认本地 `job_id` / `task_id`；必要时读取 `ai_modeling_jobs_list` 当前 schema，以 `limit/offset` 分页查找，并核对原请求、意图及子步骤的对应关系，不能只凭前缀或 `-0` 后缀猜身份。确认唯一任务后用其 ID 执行 `task get`；提交结果不明且仍无唯一任务或可靠远端回执时，保留 `outcome_unknown`，不重提。
@@ -114,7 +132,7 @@ Holy 审计使用 `expect.kind:"html"` 和准确资产身份；HTML 优先按当
 | 状态 | 行动 |
 | --- | --- |
 | `AUTH_REQUIRED` | 返回或完成网页登录，再继续原请求；不更换身份重提已发送写入。 |
-| `PRICE_UNKNOWN` / 能力不支持 | 保留原因和已完成步骤，读取相关帮助/兼容说明；不擅改报价、不静默删参数或换钱包。 |
+| `PRICE_UNKNOWN` / 能力不支持 | 保留原因和已完成步骤，读取相关帮助和使用说明；不擅改报价、不静默删参数或换钱包。 |
 | 超时 / `outcome_unknown` | 超时不等于取消或未提交。查询原任务，只有唯一可靠服务回执才对账；没有回执时停止依赖操作，不自动重发。 |
 | `needs_attention` | 保留真实回执与产物检查失败，报告哪项要求未通过；不缩放、替换来源或重新生成伪装成功。 |
 | 下载失败 / 输出冲突 | 恢复原任务或选新的空目标，保留既有文件；不能用同字节陌生副本取得覆盖权。 |

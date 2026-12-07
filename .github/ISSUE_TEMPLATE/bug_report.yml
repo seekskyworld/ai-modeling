@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        请先查看仓库的 SUPPORT.md 和 docs/compatibility.md，并搜索已有问题。
+        请先查看仓库的 SUPPORT.md、docs/usage.md 和 docs/commands.md，并搜索已有问题。
         安全漏洞请按 SECURITY.md 私密报告；不要在此填写 Token、Cookie、签名 URL、真实账号/任务标识、个人路径或原始数据库。
         不要为了填写表单重新提交付费操作或结果不明的请求。
   - type: dropdown

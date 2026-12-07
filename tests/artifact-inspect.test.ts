@@ -102,6 +102,82 @@ async function model(
   return Buffer.from(await new NodeIO().writeBinary(doc));
 }
 
+async function modelWithTextures(textures: Buffer[]) {
+  const io = new NodeIO();
+  const doc = await io.readBinary(await model({ texture: textures[0] }));
+  const material = doc.getRoot().listMaterials()[0]!;
+  for (const [index, bytes] of textures.slice(1).entries()) {
+    const texture = doc
+      .createTexture(`pbr-${index + 1}`)
+      .setImage(bytes)
+      .setMimeType('image/png');
+    if (index === 0) material.setMetallicRoughnessTexture(texture);
+    if (index === 1) material.setNormalTexture(texture);
+    if (index === 2) material.setEmissiveTexture(texture);
+  }
+  return Buffer.from(await io.writeBinary(doc));
+}
+
+const texture8kColors = [
+  [21, 190, 131, 255],
+  [255, 128, 32, 255],
+  [128, 128, 255, 255],
+];
+let texture8kSource: Promise<Buffer[]> | undefined;
+function textures8k() {
+  return (texture8kSource ??= (async () => {
+    const textures: Buffer[] = [];
+    for (const rgba of texture8kColors)
+      textures.push(
+        await sharp({
+          create: {
+            width: 8192,
+            height: 8192,
+            channels: 4,
+            background: { r: rgba[0]!, g: rgba[1]!, b: rgba[2]!, alpha: 1 },
+          },
+        })
+          .png()
+          .toBuffer(),
+      );
+    return textures;
+  })());
+}
+
+function solidPixelHash(width: number, height: number, rgba: number[]) {
+  const row = Buffer.alloc(width * 4, Buffer.from(rgba));
+  const digest = createHash('sha256');
+  for (let y = 0; y < height; y++) digest.update(row);
+  return digest.digest('hex');
+}
+
+function variedPixels(width: number, height: number, pages: number) {
+  const pixels = Buffer.alloc(width * height * pages * 4);
+  for (let page = 0; page < pages; page++)
+    for (let y = 0; y < height; y++)
+      for (let x = 0; x < width; x++) {
+        const offset = ((page * height + y) * width + x) * 4;
+        pixels[offset] = (x + page * 71) % 256;
+        pixels[offset + 1] = (y + page * 53) % 256;
+        pixels[offset + 2] = (x + y + page * 37) % 256;
+        pixels[offset + 3] = (x * 3 + y * 5 + page * 19) % 256;
+      }
+  return pixels;
+}
+
+function damageLastPngPixels(source: Buffer) {
+  const bytes = Buffer.from(source);
+  let lastData = -1;
+  for (let offset = 8; offset + 12 <= bytes.length;) {
+    const length = bytes.readUInt32BE(offset);
+    if (bytes.toString('ascii', offset + 4, offset + 8) === 'IDAT') lastData = offset + 8 + length - 1;
+    offset += length + 12;
+  }
+  assert.ok(lastData > 0);
+  bytes[lastData] = bytes[lastData]! ^ 0xff;
+  return bytes;
+}
+
 test('images are fully decoded with exact checksum and dimensions, without claiming visual acceptance', async () => {
   for (const format of ['png', 'jpeg', 'webp'] as const) {
     const bytes = await picture(format);
@@ -127,6 +203,106 @@ test('images are fully decoded with exact checksum and dimensions, without claim
       assert.equal(result.image?.decoded_sha256.length, 64);
     });
   }
+});
+
+test('bounded raw hashes equal independent complete decodes across stripes, alpha, colourspaces and frames', async () => {
+  const width = 1024,
+    height = 2301;
+  const pixels = variedPixels(width, height, 2);
+  const firstFrame = () =>
+    sharp(pixels.subarray(0, width * height * 4), { raw: { width, height, channels: 4 } });
+  const samples = [
+    await firstFrame().png().toBuffer(),
+    await firstFrame().toColourspace('cmyk').withMetadata({ orientation: 6 }).jpeg().toBuffer(),
+    await sharp(pixels, { raw: { width, height: height * 2, channels: 4, pageHeight: height } })
+      .webp({ lossless: true, delay: [80, 120] })
+      .toBuffer(),
+  ];
+  for (const [index, bytes] of samples.entries()) {
+    const baseline = await sharp(bytes, { animated: true, failOn: 'error' })
+      .toColourspace('srgb')
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    assert.ok(baseline.data.length > 8 * 1024 * 1024, 'the sample must cross a raw stripe boundary');
+    await withFile(bytes, async (file) => {
+      const result = await inspectArtifact({ file_path: file }, []);
+      const pages = index === 2 ? 2 : 1;
+      assert.equal(result.image?.decoded_sha256, sha(baseline.data));
+      assert.equal(result.image?.width, width);
+      assert.equal(result.image?.height, height);
+      assert.equal(result.image?.pages, pages);
+      assert.equal(result.image?.channels, 4);
+      assert.equal(result.image?.orientation, index === 1 ? 6 : 1);
+      assert.equal(result.image?.decoded_pixels, width * height * pages);
+    });
+  }
+});
+
+test('a real GLB with three full 8K PBR textures passes complete pixel and source checksum inspection', async () => {
+  const textures = await textures8k();
+  const bytes = await modelWithTextures(textures);
+  await withFile(bytes, async (file) => {
+    const result = await inspectArtifact(
+      { file_path: file, expected_sha256: sha(bytes), expect: { kind: 'model', textured: true } },
+      [],
+    );
+    assert.equal(result.requirements_status, 'passed');
+    assert.equal(result.sha256, sha(bytes));
+    assert.equal(result.model?.textures.length, 3);
+    assert.equal(
+      result.model?.textures.reduce((pixels, texture) => pixels + texture.decoded_pixels, 0),
+      3 * 8192 * 8192,
+    );
+    for (const [index, texture] of result.model!.textures.entries()) {
+      assert.equal(texture.width, 8192);
+      assert.equal(texture.height, 8192);
+      assert.equal(texture.pages, 1);
+      assert.equal(texture.sha256, sha(textures[index]!));
+      assert.equal(texture.decoded_sha256, solidPixelHash(8192, 8192, texture8kColors[index]!));
+    }
+  });
+});
+
+test('single-image, whole-model and animation budgets reject from metadata before pixel decoding', async () => {
+  const oversized = await sharp({
+    create: { width: 8193, height: 8192, channels: 4, background: '#55aa88' },
+  })
+    .png()
+    .toBuffer();
+  const textures = await textures8k();
+  const extra = await sharp({ create: { width: 1, height: 1, channels: 4, background: '#ffffff' } })
+    .png()
+    .toBuffer();
+  // Damaged IDAT content remains readable as metadata. A model over its total
+  // budget must be rejected before decoding even the first damaged texture.
+  const tooManyTextures = await modelWithTextures([
+    damageLastPngPixels(textures[0]!),
+    textures[1]!,
+    textures[2]!,
+    extra,
+  ]);
+  const tooManyFrames = await sharp(variedPixels(4, 5, 17), {
+    raw: { width: 4, height: 5 * 17, channels: 4, pageHeight: 5 },
+  })
+    .webp({ lossless: true, delay: new Array<number>(17).fill(100) })
+    .toBuffer();
+  assert.equal((await sharp(tooManyFrames, { animated: true }).metadata()).pages, 17);
+  for (const bytes of [damageLastPngPixels(oversized), tooManyTextures, tooManyFrames])
+    await withFile(bytes, async (file) => {
+      await assert.rejects(inspectArtifact({ file_path: file }, []), { code: 'ARTIFACT_INSPECTION_LIMIT' });
+    });
+});
+
+test('corruption in the final 8K PNG data chunk still fails complete image and embedded-texture inspection', async () => {
+  const damaged = damageLastPngPixels((await textures8k())[0]!);
+  const metadata = await sharp(damaged).metadata();
+  assert.equal(metadata.width, 8192);
+  assert.equal(metadata.height, 8192);
+  for (const bytes of [damaged, await model({ texture: damaged })])
+    await withFile(bytes, async (file) => {
+      await assert.rejects(inspectArtifact({ file_path: file }, []), { code: 'INVALID_ARTIFACT' });
+    });
 });
 
 test('unmet and inapplicable requirements remain failed; no requirements is not an acceptance pass', async () => {

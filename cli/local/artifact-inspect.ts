@@ -54,8 +54,12 @@ export const artifactInspectSchema = z
 
 const MAX_FILE = 150 * 1024 * 1024;
 const MAX_DECODED = 256 * 1024 * 1024;
-const MAX_PIXELS = 40_000_000;
-const MAX_GEOMETRY = 4_000_000;
+const MAX_PIXELS = 8192 * 8192;
+const MAX_TEXTURE_PIXELS = 3 * MAX_PIXELS;
+const RAW_CHANNELS = 4;
+const MAX_RAW_STRIPE_BYTES = 8 * 1024 * 1024;
+// Studio H3.5 detailed geometry supports a 5M target; decoded-memory limits remain independent.
+const MAX_GEOMETRY = 5_000_000;
 const images = new Set(['png', 'jpeg', 'webp']);
 function invalid(message: string): never {
   throw new TripoError('INVALID_ARTIFACT', message, 'read');
@@ -86,37 +90,99 @@ function supportedFormat(bytes: Buffer): string {
   return format;
 }
 
-async function inspectImage(bytes: Buffer) {
+async function imageMetadata(bytes: Buffer, remainingPixels = MAX_PIXELS) {
   try {
-    const pipeline = sharp(bytes, { animated: true, failOn: 'error', limitInputPixels: MAX_PIXELS });
-    const meta = await pipeline.metadata();
+    // Metadata reads do not decode pixels. Classify our explicit budgets before
+    // Sharp's decoder can report a pixel-limit error as corrupt image content.
+    const meta = await sharp(bytes, {
+      animated: true,
+      failOn: 'error',
+      limitInputPixels: false,
+    }).metadata();
     const pages = meta.pages ?? 1;
+    if (!Number.isSafeInteger(pages) || pages <= 0) invalid('Invalid image frame count.');
     if (pages > 16) limit('Image inspection supports at most 16 frames.');
-    const decoded = await pipeline
-      .toColourspace('srgb')
-      .ensureAlpha()
-      .raw()
-      .toBuffer({ resolveWithObject: true });
-    const width = decoded.info.width,
-      height = meta.pageHeight ?? decoded.info.height / pages;
-    if (!Number.isInteger(height) || width <= 0 || height <= 0) invalid('Invalid decoded image dimensions.');
-    if (width * height * pages > MAX_PIXELS) limit('Image inspection exceeds 40 million decoded pixels.');
-    if (decoded.data.length !== width * height * pages * decoded.info.channels)
-      invalid('The complete image frame buffer is inconsistent.');
+    const width = meta.width,
+      height = meta.pageHeight ?? meta.height / pages,
+      pixels = width * height * pages;
+    if (
+      !Number.isSafeInteger(width) ||
+      !Number.isSafeInteger(height) ||
+      width <= 0 ||
+      height <= 0 ||
+      meta.height !== height * pages ||
+      !Number.isSafeInteger(pixels)
+    )
+      invalid('Invalid image frame dimensions.');
+    if (pixels > MAX_PIXELS)
+      limit(`Image inspection exceeds ${MAX_PIXELS} decoded pixels across all frames.`);
+    if (pixels > remainingPixels)
+      limit(`Model textures exceed the ${MAX_TEXTURE_PIXELS} decoded pixel budget.`);
     return {
       width,
       height,
       pages,
-      channels: decoded.info.channels,
+      channels: RAW_CHANNELS,
       has_alpha: meta.hasAlpha,
       orientation: meta.orientation ?? 1,
       dimensions: 'encoded_pixels_per_frame',
-      decoded_pixels: width * height * pages,
-      decoded_sha256: createHash('sha256').update(decoded.data).digest('hex'),
+      decoded_pixels: pixels,
     };
   } catch (error) {
     if (error instanceof TripoError) throw error;
-    invalid('The complete image could not be decoded within the supported pixel budget.');
+    invalid('The image metadata could not be read.');
+  }
+}
+
+type ImageMetadata = Awaited<ReturnType<typeof imageMetadata>>;
+
+async function inspectImage(bytes: Buffer, metadata?: ImageMetadata) {
+  const meta = metadata ?? (await imageMetadata(bytes));
+  try {
+    const digest = createHash('sha256');
+    const stripePixels = MAX_RAW_STRIPE_BYTES / RAW_CHANNELS;
+    const stripeWidth = Math.min(meta.width, stripePixels);
+    const stripeHeight = Math.max(1, Math.floor(stripePixels / meta.width));
+    let decodedBytes = 0;
+    // Sharp's raw stream internally buffers its complete output. Bounded
+    // extractions avoid a full 256 MiB 8K RGBA allocation, at the cost of
+    // decoding compressed inputs again for later stripes. Never resize or
+    // auto-orient: hash every encoded pixel in frame/row/column order.
+    for (let page = 0; page < meta.pages; page++) {
+      for (let top = 0; top < meta.height; top += stripeHeight) {
+        const height = Math.min(stripeHeight, meta.height - top);
+        for (let left = 0; left < meta.width; left += stripeWidth) {
+          const width = Math.min(stripeWidth, meta.width - left);
+          const decoded = await sharp(bytes, {
+            page,
+            pages: 1,
+            failOn: 'error',
+            limitInputPixels: MAX_PIXELS,
+          })
+            .extract({ left, top, width, height })
+            .toColourspace('srgb')
+            .ensureAlpha()
+            .raw({ depth: 'uchar' })
+            .toBuffer({ resolveWithObject: true });
+          if (
+            decoded.info.width !== width ||
+            decoded.info.height !== height ||
+            decoded.info.channels !== RAW_CHANNELS ||
+            decoded.data.length !== width * height * RAW_CHANNELS ||
+            decoded.data.length > MAX_RAW_STRIPE_BYTES
+          )
+            invalid('The decoded image stripe is inconsistent with its metadata.');
+          digest.update(decoded.data);
+          decodedBytes += decoded.data.length;
+        }
+      }
+    }
+    if (decodedBytes !== meta.decoded_pixels * RAW_CHANNELS)
+      invalid('The complete image frame buffer is inconsistent.');
+    return { ...meta, decoded_sha256: digest.digest('hex') };
+  } catch (error) {
+    if (error instanceof TripoError) throw error;
+    invalid('The complete image could not be decoded.');
   }
 }
 
@@ -532,21 +598,26 @@ function skinInfo(document: Document) {
 }
 async function textureInfo(document: Document) {
   const textures = [];
+  const sources = [];
   let pixels = 0;
   for (const [index, texture] of document.getRoot().listTextures().entries()) {
     const image = texture.getImage();
     if (!image) invalid('An embedded model texture has no bytes.');
-    const data = Buffer.from(image),
+    const data = Buffer.from(image.buffer, image.byteOffset, image.byteLength),
       textureFormat = supportedFormat(data);
     if (!images.has(textureFormat)) unsupported('An embedded texture uses an unsupported image format.');
-    const info = await inspectImage(data);
-    pixels += info.decoded_pixels;
-    if (pixels > 100_000_000) limit('Model textures exceed 100 million decoded pixels.');
+    const metadata = await imageMetadata(data, MAX_TEXTURE_PIXELS - pixels);
+    pixels += metadata.decoded_pixels;
+    sources.push({ index, name: texture.getName(), data, format: textureFormat, metadata });
+  }
+  // Reject the complete model budget before allocating any decoded pixel stripes.
+  for (const source of sources) {
+    const info = await inspectImage(source.data, source.metadata);
     textures.push({
-      index,
-      name: texture.getName(),
-      format: textureFormat,
-      sha256: createHash('sha256').update(data).digest('hex'),
+      index: source.index,
+      name: source.name,
+      format: source.format,
+      sha256: createHash('sha256').update(source.data).digest('hex'),
       ...info,
     });
   }
@@ -592,7 +663,7 @@ async function inspectModel(bytes: Buffer, format: string) {
       primitives++;
       morphs ||= info.morph_targets > 0;
       if (vertices > MAX_GEOMETRY || triangles > MAX_GEOMETRY)
-        limit('Default-scene geometry exceeds 4 million vertices or triangles.');
+        limit('Default-scene geometry exceeds 5 million vertices or triangles.');
       if (primitive.getMaterial()) materials.add(primitive.getMaterial()!);
       partsInfo.push(info);
     }

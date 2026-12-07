@@ -1,7 +1,7 @@
 /** 读接口按明确的任务身份解析；不以提示词或资产顺序推断未知提交的归属。 */
 import { artifactFormat } from './artifact-format.ts';
 import { imageAssets } from './image-assets.ts';
-import { modelAssetSummary } from './asset-summary.ts';
+import { modelAssets } from './asset-pages.ts';
 import { transactionHistory } from './transaction-history.ts';
 import { requiresSemanticMask, semanticMaskUrl } from './semantic-mask.ts';
 import { StudioClient } from './client.ts';
@@ -627,20 +627,17 @@ export class StudioGateway implements Gateway {
       throw new TripoError('CONTRACT_CHANGED', 'Motion artifact identity mismatch.');
     return text(asset.model_url) || text(asset.motion_url);
   }
-  async assets(kind: 'model' | 'image', offset: number, limit: number): Promise<Record<string, unknown>> {
-    if (kind === 'image') return await imageAssets(this.client, offset, limit);
-    const data = object(
-      await this.client.request(
-        'GET',
-        `/v2/studio/assets/v2?asset_type=mine&offset=${offset}&size=${limit}&type=all`,
-      ),
-    );
-    return {
-      assets: array(data.projects).map(modelAssetSummary),
-      total: data.total,
-      next_offset:
-        number(data.total) !== undefined && offset + limit < Number(data.total) ? offset + limit : null,
-    };
+  async assets(
+    kind: 'model' | 'image',
+    offset: number,
+    limit: number,
+    expectedAccountRef?: string,
+  ): Promise<Record<string, unknown>> {
+    // Multi-page callers retain their original account even if the shared
+    // credential file changes between the guard and session initialization.
+    const client = expectedAccountRef ? this.client.forAccount(expectedAccountRef) : this.client;
+    if (kind === 'image') return await imageAssets(client, offset, limit);
+    return await modelAssets(client, offset, limit);
   }
   /** 仅匹配原任务的已履行扣费记录；没有账单不能直接推断费用为零。 */
   async cost(job: Job): Promise<ObservedCost | undefined> {

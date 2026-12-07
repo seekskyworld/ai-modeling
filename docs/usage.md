@@ -2,7 +2,7 @@
 
 ai-modeling 通过你的 Tripo Studio 网页会话提供建模功能，使用网页积分，不回退开发者 API 钱包。npm 包名为 `@seekskyworld/ai-modeling`，唯一命令为 `ai-modeling`，CLI 是底层执行接口。MCP 通过 `ai-modeling mcp` 启动，为 Agent 提供工具入口并在内部调用 CLI；Skills 沿用选定入口，提供说明、示例和流程指导。
 
-本页介绍安装到任务恢复的常用流程；具体参数见[命令参考](commands.md)，实际支持范围见[兼容与限制](compatibility.md)，开发与验证见[开发指南](development.md)。
+本页介绍安装到任务恢复的常用流程；具体参数见[命令参考](commands.md)，开发与验证见[开发指南](development.md)。
 
 ## Quick start in English
 
@@ -49,7 +49,7 @@ Use the same pinned package when the Skill invokes CLI through npx. To upgrade, 
 
 Use `pricing status` to inspect price provenance and expiry offline. For updates, copy the command from a Release's **Reviewed pricing snapshot** section: it supplies an immutable JSON URL, **Source JSON SHA-256** and review/expiry dates. Use that original-file digest, not the runtime TGZ digest or `canonical_sha256`. These commands do not generate assets or extend expiry automatically; see [pricing maintenance](#价格快照更新).
 
-For optional features, run `doctor --offline --feature render`, `video`, or `frontend-export`. Blender 4.5+, FFmpeg/libx264 and the fixed conversion runtime are needed only for those operations. Review [capability status](compatibility.md#能力状态--capability-status). Version 0.1.5 includes the Canvas audit, history and node-control extensions documented here; the older 0.1.4 package does not include these additions. An available command does not establish successful HolyMolly node stopping, an eligible native node Retry, or full website parity.
+For optional features, run `doctor --offline --feature render`, `video`, or `frontend-export`. Blender 4.5+, FFmpeg/libx264 and the fixed conversion runtime are needed only for those operations. Review the optional feature requirements below. Installed commands and server permissions determine which workflows are available.
 
 ## 安装
 
@@ -109,16 +109,16 @@ ai-modeling skill status --target cursor --scope project --project-dir /path/to/
 
 以下均为技能父目录，安装器会再创建 `ai-modeling/` 子目录。`~` 表示当前 OS 用户主目录，`PROJECT` 表示当前目录或 `--project-dir` 指定的项目目录。
 
-| 目标 | 用户范围父目录 | 项目范围父目录 | 官方目录说明 |
-| --- | --- | --- | --- |
-| `codex` | `~/.agents/skills` | `PROJECT/.agents/skills` | [Codex / ChatGPT Skills](https://learn.chatgpt.com/docs/build-skills) |
-| `claude-code` | `~/.claude/skills` | `PROJECT/.claude/skills` | [Claude Code Skills](https://code.claude.com/docs/en/skills) |
-| `cursor` | `~/.cursor/skills` | `PROJECT/.cursor/skills` | [Cursor Skills](https://cursor.com/docs/skills) |
-| `copilot` | `~/.copilot/skills` | `PROJECT/.github/skills` | [VS Code Agent Skills](https://code.visualstudio.com/docs/agent-customization/agent-skills) |
-| `gemini-cli` | `~/.gemini/skills` | `PROJECT/.gemini/skills` | [Gemini CLI Skills](https://geminicli.com/docs/cli/skills/) |
-| `opencode` | `~/.config/opencode/skills` | `PROJECT/.opencode/skills` | [OpenCode Skills](https://opencode.ai/docs/skills/) |
-| `golutra-agent` | 不支持 | `PROJECT/.agents/skills` | [Golutra Agent](https://github.com/golutra/golutra-agent)，0.3.9 TUI 工作区 Skill 扫描 |
-| `agents` | `~/.agents/skills` | `PROJECT/.agents/skills` | 共享目录；上列 Codex、Cursor、Gemini CLI、OpenCode 文档明确支持 |
+| 目标            | 用户范围父目录              | 项目范围父目录             | 官方目录说明                                                                                |
+| --------------- | --------------------------- | -------------------------- | ------------------------------------------------------------------------------------------- |
+| `codex`         | `~/.agents/skills`          | `PROJECT/.agents/skills`   | [Codex / ChatGPT Skills](https://learn.chatgpt.com/docs/build-skills)                       |
+| `claude-code`   | `~/.claude/skills`          | `PROJECT/.claude/skills`   | [Claude Code Skills](https://code.claude.com/docs/en/skills)                                |
+| `cursor`        | `~/.cursor/skills`          | `PROJECT/.cursor/skills`   | [Cursor Skills](https://cursor.com/docs/skills)                                             |
+| `copilot`       | `~/.copilot/skills`         | `PROJECT/.github/skills`   | [VS Code Agent Skills](https://code.visualstudio.com/docs/agent-customization/agent-skills) |
+| `gemini-cli`    | `~/.gemini/skills`          | `PROJECT/.gemini/skills`   | [Gemini CLI Skills](https://geminicli.com/docs/cli/skills/)                                 |
+| `opencode`      | `~/.config/opencode/skills` | `PROJECT/.opencode/skills` | [OpenCode Skills](https://opencode.ai/docs/skills/)                                         |
+| `golutra-agent` | 不支持                      | `PROJECT/.agents/skills`   | [Golutra Agent](https://github.com/golutra/golutra-agent)，0.3.9 TUI 工作区 Skill 扫描      |
+| `agents`        | `~/.agents/skills`          | `PROJECT/.agents/skills`   | 共享目录；上列 Codex、Cursor、Gemini CLI、OpenCode 文档明确支持                             |
 
 `agents` 是共享目录选项，不代表所有客户端都会读取它；它与 `codex` 指向相同位置，无需分别安装两份。上述表格记录安装器支持的目录约定，不表示已在每个宿主客户端完成加载实测。客户端自定义配置或其它位置使用 `--dir`，不假定客户端环境变量会改变这些目标路径。
 
@@ -199,6 +199,32 @@ ai-modeling assets list --kind image --limit 20 --offset 0 --json
 
 将响应中的 `next_offset` 用于下一页，返回 `null` 时结束。此列表包含网页创建的资产，与本机 `task list` 的任务记录不同。图像下载使用返回的 `outputs[].index` 选择输出；删除图像等后续操作需要精确输出键时，先通过 `studio image-get` 查询，避免将索引误作键。图像独立收藏的网页映射仍未确认，不代表平台没有该功能。
 
+资产库分组是 CLI 的可选本地整理扩展，不会同步成 Studio 网站文件夹。这些命令读取当前账号的模型/图片目录，并把分组 JSON 写入 `AI_MODELING_DATA_DIR/asset-groups/state.json`，不修改 Studio 资产、不改变任务角色，也不消耗额度：
+
+```sh
+ai-modeling assets groups --json
+ai-modeling assets group-assets GROUP_ID --json
+ai-modeling assets group-assets ungrouped --type image --json
+ai-modeling assets group-create "robot character" --assets '[{"project_id":"PROJECT_ID"}]' --json
+ai-modeling assets group-set GROUP_ID --assets '[{"asset_id":"IMAGE_ASSET_ID"}]' --json
+ai-modeling assets group-set GROUP_ID --ungroup --assets '[{"project_id":"PROJECT_ID"}]' --json
+ai-modeling assets group-rename GROUP_ID "robot v2" --json
+```
+
+写入前会重新读取当前账号资产并拒绝不存在的身份，重复选择只计一次；分组写入使用跨进程锁和原子替换。`group-assets` 的 `next_offset` 继续用于分页，`ungrouped` 是只读查询范围；这些结果可直接把 `project_id`、`asset_id` 交给下载或 Canvas 操作。
+
+任务历史的角色分组也是可选本地扩展，与资产分组分开保存，用于按角色查看生成、纹理、绑定和导出任务，不会把角色名发送给 Studio，也不会重新提交或改变已冻结任务：
+
+```sh
+ai-modeling task group-set TASK_ID "robot character" --json
+ai-modeling task groups --json
+ai-modeling task list --character-group-id CHAR_GROUP_ID --limit 20 --json
+ai-modeling task list --character-group-id ungrouped --json
+ai-modeling task group-set TASK_ID --ungroup --json
+```
+
+对应的 Studio MCP 工具是 `ai_modeling_task_group_list`、`ai_modeling_task_character_set`，任务清单 `ai_modeling_jobs_list` 也接受 `character_group_id`、`kind`、`status` 和分页字段。分组状态保存于 `AI_MODELING_DATA_DIR/task-groups/state.json`，按已验证账号隔离；角色名纠正只更新本地分组关系并报告 `input_hash_unchanged:true`。分组统计和筛选最多扫描 5,000 条保留任务，超过时明确报错；普通任务分页不受此扫描限制。按公开有效状态筛选，原件未通过校验的任务保持 `needs_attention`。任务组和资产组不自动关联，不推断角色，也不自动给后续任务继承标签。
+
 安装包提供离线 JSON 指南，内容与 Skill/MCP 共用；按需查询，避免一次加载完整手册：
 
 ```sh
@@ -220,7 +246,15 @@ ai-modeling studio image --help
 ai-modeling docs --topic commands/make
 ```
 
-`--dry-run` 检查参数与本地输入，不上传、联网报价或生成。`estimated_credits: null` 不是零费用，也不保证账号具备远端能力。默认 3D 生成使用 P2，独立生图与图像编辑默认使用 GPT Image 2.5（`gpt_image_2.5_sunburst`）；模型别名和参数差异以帮助与兼容说明为准。
+`--dry-run` 检查参数与本地输入，不上传、联网报价或生成。`estimated_credits: null` 不是零费用，也不保证账号具备远端能力。默认 3D 生成使用 P2，独立生图与图像编辑默认使用 GPT Image 2.5（`gpt_image_2.5_sunburst`）；模型别名和参数以已安装版本的帮助为准。
+
+网页扩展 `--model midjourney` 用于文生图；full MCP 的图像工具也接受 `model: "midjourney"`。它选择 Studio 当前引擎，不固定保证某个 Midjourney 版本，且不接收参考图。模型专属参数仍按帮助校验，不能因为入口可用就假定 seed、negative prompt 或质量档位都有网页映射。
+
+full MCP 的 `ai_modeling_generate_image` 也接受网页控制：`amount`（1–4）、`resolution`（1K/2K/4K，仍受模型限制）、`scale`（五种比例或 `auto`）、`template_id` / `template_name`、`t_pose` 和 `sketch_to_render`。`inputs` 默认是一组有序参考图；`edit_base:true` 将首图指定为编辑主图，其余图片仍按原顺序作为参考，且主图计入总数量。`sketch_to_render` 必须有主图。模板 ID、模板名称与官方 `template` 别名按其合同选择；不同的 `template` / `template_name` 或生效的 `aspect_ratio` / `scale` 值会报冲突，不会静默覆盖。GPT 模型仍按官方 CLI 规则忽略 `aspect_ratio` 并告警，网页比例使用 `scale`。
+
+full 生图工具可用 `dry_run:true` 先校验参数并返回计划，无需登录，不上传或创建生成任务。`estimated_credits:null` 表示此次未联网报价，不能当作免费；去掉 `dry_run` 才会提交。
+
+旧版本曾忽略无图的 `edit-base` 或按别名覆盖参数。若这类单步生图已提交，继续使用原 `request_id` 和原命令可以恢复原任务；恢复仍检查账号、文件、参数和交付选项，不会创建新生成。新请求、尚未提交的 `prepared` 记录及离线预检仍会拒绝这些冲突，不能用恢复入口绕过校验。
 
 准备执行时，显式选择意图和输出方式。下面的生成命令会使用网页积分；查询和下载继续使用其原任务：
 
@@ -233,13 +267,40 @@ ai-modeling task watch @concept --download --out ./assets --json
 
 `--no-wait` 适用于支持异步提交的单任务；多步骤处理可能要求等待。`--no-download` 省略向调用方目录交付，但有产物证明义务的操作仍会读取并验证原件。`--then` 可组合处理步骤；`rig-check` 明确不通过时停止后续绑定。多候选的无人值守调用应明确选择结果，再执行后续操作。
 
+当前源码的普通生成入口与 full MCP 支持 H3.5（`v3.5-20261108`），可用 `--model H3.5` 或 `tripo-v3.5` 显式选择；默认模型仍为 P2。H3.5 仅支持三角面，最低目标面数为 20,000。`geometry_quality=standard` 对应网页普通几何，默认及上限为 2,000,000 面；`detailed` 对应超清几何，默认及上限为 5,000,000 面。面数是目标预算，不是产物精确面数。`original` 也可作为 H3.5 普通几何的网页别名。
+
+下面预览 H3.5、超清几何、8K、PBR、去光和仅分享的组合；去掉 `--dry-run` 才会提交：
+
+```sh
+ai-modeling generate image-to-model ./front.png --model H3.5 \
+  -p geometry_quality=detailed -p face_limit=5000000 \
+  -p texture=true -p texture_quality=extreme -p pbr=true -p delight=true \
+  -p enable_image_autofix=false -p generate_parts=false \
+  -p visibility=shareable --dry-run
+```
+
+兼容 CLI/full MCP 的 `texture_quality=extreme`、原生 `studio model` 的 `ultra` 和 Canvas 的 `extreme` 都选择网页 8K 档位；这不保证所有 PBR 贴图通道均为 8K。`visibility` 接受 `private/public/shareable`。H3.5 分部件生成要求关闭纹理；兼容入口会提示并关闭纹理、PBR 和四边面，原生入口会拒绝冲突组合。H3.5 几何版本与独立 Texture 的 `v3.5-20260815` 不同，指定 `texture_version` 会建立独立贴图步骤。
+
+full MCP 的三个建模工具与计划入口同时提供 `symmetry`、`generate_parts_level` 和 `variations`。P2 的 `symmetry` 可显式开关；省略时保留原图预检流程。`variations` 用有序的 `{"face_limit":5000}` 对象选择同次 P2 生成的多个面数预算，要求关闭纹理；不同结果后续分别贴图。支持分部件生成的 HD 模型可用 `generate_parts_level: "coarse" / "medium" / "fine"` 选择粒度，不保证特定部件数。具体模式、拓扑和面数限制仍由同一 CLI 校验，不用其它入口的默认值改写已有任务。
+
+full 文本建模工具还支持 `t_pose` 和 `texture_alignment`，计划工具的 `generation` 也能表达这两个选项。`t_pose` 只用于文字生成模型；`texture_alignment` 可选 `original_image` 或 `geometry`，P1/P2 会把它传给独立贴图步骤。关闭纹理时沿用原有忽略/告警规则。贴图对齐不等于把模型几何旋转到原图视角；`orientation=align_image` 的有效映射和 `auto_size=true` 的真实尺寸推断仍未提供。
+
+单独放大已有贴图时，必须显式选择 4K 或 8K：
+
+```sh
+ai-modeling studio texture --project-id PROJECT_ID --action upscale \
+  --texture-quality detailed --request-id UPSCALE_REQUEST_ID
+```
+
+原生 `detailed` 为 4K，`ultra` 为 8K。新请求拒绝把默认 `standard` 当作放大目标，明确无贴图的来源也不能进行 PBR/贴图放大；当前来源明确为 8K 时不能降到 4K，仍可选择重新生成 8K。这些检查只在新提交前执行，旧已提交及结果未知的请求保持原身份恢复。贴图生成本身仍默认 `standard`。
+
 `studio` 和 `canvas` 提供网页扩展。使用 `ai-modeling <command> --help` 查看具体参数，或用 `ai-modeling tools --toolset studio` 读取工具 schema；工具与指南发现是纯元数据读取，不访问账号或凭据文件，也不创建目录和任务库。结构化调用支持 `call TOOL --input-stdin` 或 `--input JSON`，与 `--toolset`、`--profile` 可按正常任意顺序排列，支持 `--flag=value`。重复、未知、互斥或缺值选项及非对象 JSON 返回 `INVALID_INPUT`。复杂编辑的输入范围、素材身份和处理条件应按相应命令帮助检查。
 
 批处理入口是 **`ai-modeling batch run MANIFEST`，当前没有批处理 `--dry-run`**。先按[示例](../examples/README.md)用等价的 `make --dry-run` 预览各项。真实批处理会提交网页任务，清单旁的 `.state.json` 保存恢复身份；重跑须保留它。`--fresh` 是新的提交意图，不是未知结果的恢复办法。
 
 ### Canvas 功能发现与图编辑
 
-0.1.5 提供 `cli_support`、查询结果导入、`patch_params`、`canvas audit`、`canvas session-history`、`studio artifact-inspect` 及 HolyMolly 聊天和节点停止/重试扩展；旧 npm 0.1.4 包不包含这些新增能力。先检查所用版本的帮助、schema 和返回字段；存在节点控制命令不表示 Holy Stop 或原生 Retry 已通过真实验收。节点映射、HolyMolly、容量及未完成项统一见[Canvas 兼容表](compatibility.md#canvaslab-会话与模板)。
+当前版本提供 Canvas 目录、查询结果导入、参数补丁、会话历史、产物检查和 Agent 节点操作入口。当前源码另提供 `canvas context`，用于读取画布 revision、节点状态和本地下一步建议；使用前请检查已安装版本的帮助、schema 和返回字段。节点操作仍受当前网页权限、节点状态和服务端条件约束。
 
 先读取本地入口和当前服务能力：
 
@@ -248,7 +309,21 @@ ai-modeling tools --toolset studio
 ai-modeling canvas tools
 ```
 
+Agent 需要一次性了解当前画布时，使用只读聚合命令；它会在本地生成建议，不会保存或运行：
+
+```sh
+ai-modeling canvas context --canvas-id CANVAS_ID --json
+```
+
+返回结果中的 `recommendations` 只用于选择后续命令；`context` 不会自动重试、停止或保存画布。
+
+Canvas 新执行会按对应节点校验参数：普通生图节点的 `amount` 为 1–4 整数，`scale` 为 `1:1/3:4/4:3/16:9/9:16`；这不把语义拆分的数量上限改为 4。检查不会给已保存图补默认值，旧已提交或结果未知的请求继续沿原身份恢复。
+
+读取画布分享链接时，使用 `ai-modeling canvas share-link --project-id PROJECT_ID --locale zh --json`（MCP：`ai_modeling_canvas_share_link`）。命令按当前账号核对项目与分享预览，依网页路由在本地生成不含邀请码的 URL，不改变访问权限。私有项目返回 `blocked_private`；配置允许链接访问也仍返回 `guest_access_verified:false`，不能当作访客访问已通过。
+
 第一条只读本地 schema；第二条使用当前账号查询目录，追加 `cli_support`。按 `graph_edit`、`create_node`、`execution_command` 选择入口，并核对未映射类型及 `max_canvas_nodes`；`execution:mapped` 表示存在执行映射，不代替权限、参数和产物验收。
+
+Canvas H3.5 的模型标识同样为 `v3.5-20261108`，与 Texture 版本不同。Canvas 参数校验接受 20,000–5,000,000 面，`geometry_quality: "original"` 时最多 2,000,000 面，`quad` 只能为 `false`；2K/4K/8K 贴图使用 `standard`/`detailed`/`extreme`。画布保留已保存参数，不会套用普通 CLI 的默认值。Canvas 与普通 Studio 生成分别使用各自已审阅的价格来源；一个入口的有效审阅不能解锁另一个入口的过期报价，活动及会员覆盖以准确账单为准。
 
 需要修改画布时，可以直接把 `canvas get` 的完整 JSON 保存为本地文件，再交给 `graph-edit`。路径由调用方选择，下面的 ID、revision、节点与提示词须换成该次读取的实际值：
 
@@ -264,6 +339,17 @@ ai-modeling canvas graph-edit --graph-path /absolute/path/to/canvas.json \
 导入支持 `GetCanvas` 响应、CLI `result` 包装、SaveCanvas 输入或编辑状态文件，保留原画布、项目和 revision；`expected_*` 只核对文件，不自动拉取新版本。`patch_params.set` 设置顶层键，`unset` 删除键；嵌套对象整体替换，`null` 保留为值。`params` 则替换整个参数对象。
 
 返回的 `save_input` 供独立 `canvas save` 使用；带撤销/重做历史的状态文件不能整体当作保存请求。`remote_saved:false` 表示尚未写入网页。保存后检查业务结果并读回新 revision，再按需要执行 `canvas run-check` / `studio canvas-run`。冲突时重读当前图，不用旧 revision 覆盖远端变化；本地 undo 不是远端撤销。
+
+复制整个项目时，先保存当前 `canvas get` 结果，再生成独立的复制请求：
+
+```sh
+ai-modeling canvas duplicate-plan --graph-path /absolute/path/to/canvas.json \
+  --destination-path /absolute/path/to/copy-request.json \
+  --expected-canvas-id CANVAS_ID --expected-project-id PROJECT_ID \
+  --expected-revision SAVED_REVISION --name "Project copy"
+```
+
+计划只写本地文件，按网页规则生成目标项目、节点和边的 ID。它保留素材来源引用，拒绝网页不支持的 AI 3D Lab 整项目复制。核对计划和当前源图后，把文件内容通过标准输入交给 `ai-modeling call ai_modeling_canvas_duplicate --toolset studio --input-stdin`。MCP 用户可把 `ai_modeling_canvas_get` 的完整结果作为 `graph` 传给 `ai_modeling_canvas_duplicate_plan`，再将计划返回的 `request` 对象交给 `ai_modeling_canvas_duplicate`，无需切换到 shell。`graph` 与 `graph_path` 二选一；大于结构化入口 1 MiB 上限的图使用文件入口。结果须读回准确新项目和 Canvas，核对图结构、参数与素材；受理不等于复制验收。结果未知时保留原请求及目标 ID，只读核对，不重新生成 ID 或自动提交第二次。
 
 Lab 说明由服务管理保存。`canvas lab-instructions` 返回原说明及 `validation`，其中状态异常、正在保存、保存失败或正文为空会阻止复用准备；合法说明还须经 `canvas lab-plan --mode reuse_instructions` 核对上游素材和运行状态。网页 Copy/Reuse 不等于存在独立手动 Save 命令。
 
@@ -289,15 +375,15 @@ ai-modeling canvas turn-plan --canvas-id CANVAS_ID --session-id SESSION_ID \
 
 网页历史 `retry` 读取准确 FAILED 回合的最后 USER 消息。Holy 消息必须在服务返回的 `cardJson` 中明确包含 `capabilities:["holy_molly"]` 和有效 `targetNodeId`，并且该目标仍是所选画布内的准确 Holy 节点；准备结果保留 `source_target_node_id`，提交参数从该历史字段恢复 `node_id`。缺少目标仍返回 `ready:false`、`parameters:null` 和 `retry_holy_molly_target_unknown`，不据此推定原请求是新建。调用方不能传 `nodeId` 或 `capabilities` 覆盖历史；原附件、失败可重试性和读取快照还须通过核验。CLI 已有任务仍按原输入和请求身份恢复。准确本地终态任务可用 `ai-modeling redo EXACT_LOCAL_JOB_ID --request-id NEW_INTENT --no-wait --no-download --json` 保留原输入重新创作；这是需授权的新费用意图，不是查询原任务。
 
-`turn-plan` 只准备历史重试；实际通过 `studio canvas-turn` 提交时使用新的稳定 `--request-id` 并显式接受可变费用。已有合法 FAILED 正例完成准确 USER 目标恢复、新回合提交及新 run/节点/HTML 交付；原件下载、原附件 SHA-256 一致性和运行依赖加载已核对，网页实测了方向键、收集阈值、暂停/恢复及 Restart 归零。该次运行结算单独确认，不代表原失败或其它生成运行的费用已结算，也不替代原生节点 Retry 的验收。
+`turn-plan` 只准备历史重试；实际通过 `studio canvas-turn` 提交时使用新的稳定 `--request-id` 并显式接受可变费用。新回合、原件下载、运行依赖和试玩应分别检查，不把一次成功流程当作其它运行的保证。
 
-新游戏已通过真实附件、HTML 下载和画布内试玩验收。指定目标修改会保留原节点并交付新版本节点；已有成功样本核对了请求目标、修改后的颜色和收集阈值。后续修改还通过了 Space 暂停时角色不移动、恢复后可移动，以及暂停中 Restart 恢复零分的实际操作检查。验收先确认原目标，再跟随本轮 `turn`、`run`、新版本节点及准确资产，不要求覆盖旧节点，也不把无关新增节点当结果。完整边界见[兼容表](compatibility.md#canvaslab-会话与模板)。
+游戏类结果需要单独下载 HTML、检查依赖并在画布中试玩；修改已有游戏时保留原节点并核对新版本节点、回合和准确资产。验收应沿本次请求身份进行，不用无关节点或旧产物替代目标结果。
 
 `studio canvas-node-stop` 和 `studio canvas-node-retry` 是 0.1.5 提供的两个节点操作，只作用于已保存的 HolyMolly 节点，均要求准确 `canvas_id`、`node_id`、十进制字符串 `revision` 和 `expected_run_id`。stop 要求原节点/运行仍活跃，不要求新增生成预算，也不将原账单清零；retry 要求原节点/运行已终态且 `retryable:true`，并显式接受 `accept_variable_cost:true`。两者保存本地 job，但提交前检查不是上游原子条件；未知写入不重发，目前也无可验证的未知回执对账绑定，不能按最新运行补认成功。
 
-Stop 的已观察回执是准确原 `runId` 与 `status:"accepted"`，CLI 保存为 `accepted_run`，直接查询原运行，不再将它当作 `turnId`；既有独立 turn 回执继续按自身合同核验。受理不等于停止：实际样本虽记录 `stopRequestedTime` 并出现 `stopping` 事件，终态出现 FAILED；再次实测也有受理后仍 DONE/SUCCEEDED 的结果，两者均保留 `STOP_NOT_CONFIRMED`。只有准确原 nodeRun 的停止/取消状态才可通过；DONE、FAILED 或其他运行的状态均不足以证明。原生节点 Retry 仍未获得符合 `retryable:true` 的线上正例，不能用历史消息重试替代该项验收。
+Stop 的受理回执会保存准确原 `runId`，并通过原运行查询最终状态；受理、等待中或自然完成都不能直接视为停止成功。未知写入沿原请求核对，不自动重发。Retry 需要原节点处于可重试终态并获得服务端资格，不能用历史消息重试替代节点操作。
 
-聊天后保留准确画布、会话、回合和目标节点，检查实际产物；`DONE` 或文字总结不代表验收通过。尚在运行或等待输入时，先查询原回合、事件或待答卡，不新建回合替代恢复。先从准确节点资产记录取得 HTML 身份，再执行只读检查：
+聊天后保留准确画布、会话、回合和目标节点，检查实际产物；`DONE` 或文字总结不等于目标已验收。运行中或等待输入时，先查询原回合、事件或待答卡，不新建回合替代恢复。先从准确节点资产记录取得 HTML 身份，再执行只读检查：
 
 ```sh
 ai-modeling canvas audit --canvas-id CANVAS_ID --session-id SESSION_ID --turn-id TURN_ID \
@@ -305,9 +391,9 @@ ai-modeling canvas audit --canvas-id CANVAS_ID --session-id SESSION_ID --turn-id
   --expect '[{"nodeId":"GAME_NODE_ID","kind":"html","minAssets":1,"assetIds":["HTML_ASSET_ID"]}]'
 ```
 
-`expect.kind` 可为 `image`、`model`、`animation` 或 `html`；按实际目标选择。HTML 候选优先按当前 Holy 结果 URL 路径的 `.html/.htm` 后缀识别；URL 路径没有后缀时才用 `filename` 兜底，不检查 URL 查询参数中的扩展名。候选身份不证明字节、依赖或玩法正确。`audit` 读取前后快照并返回 `running`、`waiting_input`、`blocked` 或 `needs_review`；机器就绪仍保留 `requirements_met:null`，资产就绪或期望结果的 `null` 也不能当作通过。`nodes[].run_attribution` 核运行所属回合，`current_selection_association` 核当前选择，`turn_attribution` 还要求可信原件路径中的准确 task/step 身份。切换旧资产可能保留新 run，所以仅选择一致不能通过生成归属。已证范围为生图、HD 基础模型、贴图模型和 Holy HTML 的特定原件路径；其它或复杂运行保持 unknown。`scope.turn_artifact_attribution` 只汇总所选产物，不将整图旧资产计入交付。
+`expect.kind` 可为 `image`、`model`、`animation` 或 `html`；按实际目标选择。HTML 候选按结果 URL 路径后缀或文件名识别，候选身份不证明字节、依赖或玩法正确。`audit` 读取前后快照并返回 `running`、`waiting_input`、`blocked` 或 `needs_review`；机器条件通过也不代替用户目标审阅。生成归属使用准确 task/step，不能用当前选择或旧资产猜测；原件、视觉语义和账单仍需分别检查。
 
-Holy 的 `game.preview.entry_url` 是已移除查询参数的诊断线索，不是可直接使用的完整试玩链接，也不是 HTML 原件地址。按准确资产身份下载 HTML 后，仍须独立验证资源依赖、加载、控制和用户要求的玩法；不要送进图片/模型检查器。`game.credits` 来自节点运行：`NODE_CREDITS_STATUS_PENDING` 不等于零费用，终态也不等于已结算；缺失或无效状态保持未知。费用的 `turn_attribution` 独立核准确 run 身份，`attribution_scope:node_run_record` 只覆盖节点运行记录，`ledger_attribution:not_checked` 不表示账号流水已核对。缺少唯一可用的任务身份时，不能按 `holy_molly` 类型、时间或金额猜绑。
+Holy 的 `game.preview.entry_url` 是诊断线索，不是 HTML 原件地址。按准确资产身份下载 HTML 后，还须独立检查资源依赖、加载、控制和玩法；不要送进图片/模型检查器。节点费用状态与任务终态分开读取；`PENDING`、未知或缺少唯一任务身份时，不按类型、时间或金额猜测归属。
 
 图片或模型则根据返回的准确来源使用 `studio asset-download` 取得原件，再用对应检查器：
 
@@ -320,9 +406,25 @@ ai-modeling studio artifact-inspect --file-path /absolute/path/to/output/model.g
 
 面数换成用户要求，正式交付时为每个文件传入该文件下载回执的 `sha256`，不能用画布指纹代替。按 `requirements_status` 和 `checks` 判断机器条件；`failed` 仍正常返回检查报告，不能只看退出码或 MCP `isError`。Agent 还须实际看图，或用 `studio snapshot` 检查模型视角和动作时刻，再对照用户目标；未查看的项如实标记未检查。
 
-`canvas review` 会修改 REVIEW 节点，不能代替只读审计。检查失败沿原身份恢复，不自动重新生成。检查范围与文件格式边界见[兼容表](compatibility.md#canvaslab-会话与模板)，完整步骤见[画布交付验收](../skills/ai-modeling/references/pipelines.md#canvas-agent-交付验收)或 `guides read pipelines`。
+检查器支持最多 5,000,000 顶点或三角面（场景实例累计仍受限），文件最多 150 MiB，几何解码缓冲最多 256 MiB。它支持三张 8192×8192 的 PBR 贴图并计算完整像素摘要；单图所有帧最多 67,108,864 像素，模型贴图总计最多 201,326,592 像素。`ARTIFACT_INSPECTION_LIMIT` 表示超出检查能力，不能据此重新生成、判定原件损坏或用缩略图代替验收。
+
+`canvas review` 会修改 REVIEW 节点，不能代替只读审计。检查失败沿原身份恢复，不自动重新生成。完整步骤见[画布交付验收](../skills/ai-modeling/references/pipelines.md#canvas-agent-交付验收)或 `guides read pipelines`。
 
 MCP 使用 Studio 集的 `ai_modeling_canvas_audit`、`ai_modeling_asset_download`、`ai_modeling_artifact_inspect` 和按需的 `ai_modeling_snapshot`，仍经同包 CLI 执行。先读实际 schema；`canvasId` 与 `file_path` 等字段不能从 shell 选项猜测。默认轻量集不包含这些工具。
+
+### 本地部件编辑与 DCC
+
+手工分割使用准确下载的静态 GLB，每一步写入新的状态文件。先新增空部件，再按 `segmentation-inspect` 的网格和坐标信息选择刷选范围：
+
+```sh
+ai-modeling studio segmentation-edit --model-path /absolute/path/to/original.glb \
+  --destination-path /absolute/path/to/parts.json \
+  --actions '[{"action":"add_part","name":"new-part"}]'
+```
+
+返回的 `selected_parts` 会列出空部件及0面计数；后续调用传入同一原件和 `--state-path`，用 `brush` 或 `paint` 分配顶点/面。空部件不会进入原生保存数据；未刷选时重复 Add Part 复用同标签。支持 undo/redo；原件始终不覆盖。需要保存回 Studio 时，先绑定准确项目和 operator，再独立执行 `studio modification`。
+
+DCC 先运行目标软件及其 Studio 官方插件，再检查连接；例如 `ai-modeling studio dcc-status --target substance_painter`。`dcc-targets` 提供端口及导出预设，Substance Painter 使用60720和FBX/ZIP。`dcc-send --target substance_painter --file-path /absolute/path/to/export.zip` 等待导入回执；传输成功和应用导入分别确认，缺少回执时不能自行重发。
 
 ## 使用 MCP
 
@@ -335,7 +437,7 @@ MCP 使用 Studio 集的 `ai_modeling_canvas_audit`、`ai_modeling_asset_downloa
       "type": "stdio",
       "command": "ai-modeling",
       "args": ["mcp"],
-      "env": {"AI_MODELING_PROFILE": "default"}
+      "env": { "AI_MODELING_PROFILE": "default" }
     }
   }
 }
@@ -347,16 +449,16 @@ MCP 使用 Studio 集的 `ai_modeling_canvas_audit`、`ai_modeling_asset_downloa
 
 Skill 的目标目录与 MCP 配置是两件独立的事；安装 Skill 不注册 MCP，配置 MCP 也不要求导入 Skill。按所用客户端的原生格式合并配置，保留已有服务：
 
-| 客户端 / 配置方式 | 本项目示例与放置方式 | 官方参考 |
-| --- | --- | --- |
-| Claude Code | [通用 JSON](../examples/mcp-installed.json)，项目根目录 `.mcp.json` 的 `mcpServers`；用户范围也可通过客户端自身的添加命令配置 | [Claude Code MCP](https://code.claude.com/docs/en/mcp) |
-| Cursor | [通用 JSON](../examples/mcp-installed.json)，项目 `.cursor/mcp.json` 或用户 `~/.cursor/mcp.json` 中的 `mcpServers` | [Cursor MCP](https://cursor.com/docs/mcp) |
-| VS Code Copilot / Copilot CLI | [通用 JSON](../examples/mcp-installed.json)，采用当前推荐的 portable `mcpServers` 格式，按客户端选择用户或项目范围 | [Copilot MCP 配置](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) |
-| Codex | [TOML 示例](../examples/mcp-codex.toml)，合并到用户 `config.toml` 或受信任项目的 `.codex/config.toml`，使用 `mcp_servers` 表 | [Codex MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) |
-| Gemini CLI | 使用 `mcpServers`、`command`、`args` 和 `env`；参照[通用 JSON](../examples/mcp-installed.json)的启动字段，按 Gemini 官方配置省略 `type` 字段 | [Gemini CLI MCP](https://geminicli.com/docs/cli/tutorials/mcp-setup/) |
-| OpenCode | [OpenCode JSON](../examples/mcp-opencode.json)，按其配置范围合并 `mcp.servers`；本地服务使用 `type: local`、命令数组和 `environment` | [OpenCode MCP](https://opencode.ai/docs/mcp-servers/) |
-| Golutra Agent | `mcp export` 导出原生清单，另用宿主命令注册；0.3.9 过滤 MCP 工具，见下文限制 | [Golutra Agent](https://github.com/golutra/golutra-agent) |
-| VS Code 旧编辑器管理配置 | [兼容 JSON](../examples/mcp-vscode.json)，用于既有 `.vscode/mcp.json` 或用户配置中的 `servers` 格式；新 Copilot 配置使用通用 `mcpServers` 格式 | [旧 Local 配置说明](https://code.visualstudio.com/docs/agents/reference/mcp-configuration#_editor-managed-configuration-for-local-harness-compatibility) |
+| 客户端 / 配置方式             | 本项目示例与放置方式                                                                                                                           | 官方参考                                                                                                                                                 |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code                   | [通用 JSON](../examples/mcp-installed.json)，项目根目录 `.mcp.json` 的 `mcpServers`；用户范围也可通过客户端自身的添加命令配置                  | [Claude Code MCP](https://code.claude.com/docs/en/mcp)                                                                                                   |
+| Cursor                        | [通用 JSON](../examples/mcp-installed.json)，项目 `.cursor/mcp.json` 或用户 `~/.cursor/mcp.json` 中的 `mcpServers`                             | [Cursor MCP](https://cursor.com/docs/mcp)                                                                                                                |
+| VS Code Copilot / Copilot CLI | [通用 JSON](../examples/mcp-installed.json)，采用当前推荐的 portable `mcpServers` 格式，按客户端选择用户或项目范围                             | [Copilot MCP 配置](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)                                                                |
+| Codex                         | [TOML 示例](../examples/mcp-codex.toml)，合并到用户 `config.toml` 或受信任项目的 `.codex/config.toml`，使用 `mcp_servers` 表                   | [Codex MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)                                                                                       |
+| Gemini CLI                    | 使用 `mcpServers`、`command`、`args` 和 `env`；参照[通用 JSON](../examples/mcp-installed.json)的启动字段，按 Gemini 官方配置省略 `type` 字段   | [Gemini CLI MCP](https://geminicli.com/docs/cli/tutorials/mcp-setup/)                                                                                    |
+| OpenCode                      | [OpenCode JSON](../examples/mcp-opencode.json)，按其配置范围合并 `mcp.servers`；本地服务使用 `type: local`、命令数组和 `environment`           | [OpenCode MCP](https://opencode.ai/docs/mcp-servers/)                                                                                                    |
+| Golutra Agent                 | `mcp export` 导出原生清单，另用宿主命令注册；0.3.9 过滤 MCP 工具，见下文限制                                                                   | [Golutra Agent](https://github.com/golutra/golutra-agent)                                                                                                |
+| VS Code 旧编辑器管理配置      | [兼容 JSON](../examples/mcp-vscode.json)，用于既有 `.vscode/mcp.json` 或用户配置中的 `servers` 格式；新 Copilot 配置使用通用 `mcpServers` 格式 | [旧 Local 配置说明](https://code.visualstudio.com/docs/agents/reference/mcp-configuration#_editor-managed-configuration-for-local-harness-compatibility) |
 
 VS Code 官方已弃用 Local harness，并计划于 2027 年 2 月移除；旧 `servers` 示例用于维护现有配置，不作为新 Copilot 的推荐入口。起步示例启动 `ai-modeling mcp` 的6工具默认集；需要网页资产与编辑扩展时追加 `--toolset studio`。两者共用同一 CLI 后端。
 
@@ -366,11 +468,11 @@ VS Code 官方已弃用 Local harness，并计划于 2027 年 2 月移除；旧 
 
 源码运行使用[源码入口示例](../examples/mcp.json)：将 Node 和 `dist/cli/main.js` 的占位路径替换为实际绝对路径，脚本路径后保留 `mcp`；扩展集再追加 `--toolset studio`。可用 `node -p "process.execPath"` 查找 Node；Windows JSON 使用正斜杠或转义反斜杠。`command` 只放程序，参数分开放在 `args`，不自动展开 `~`、`$HOME` 或整条 shell 命令。
 
-| 工具集 | 用途 |
-| --- | --- |
+| 工具集    | 用途                                                               |
+| --------- | ------------------------------------------------------------------ |
 | `default` | 6个常用工具：3D生成、独立生图/图像编辑、任务查询、等待、余额与历史 |
-| `full` | 兼容官方工具框架，受网页能力限制 |
-| `studio` | 网页扩展、本地辅助与登录流程工具 |
+| `full`    | 兼容官方工具框架，受网页能力限制                                   |
+| `studio`  | 网页扩展、本地辅助与登录流程工具                                   |
 
 默认集的 `ai_modeling_image_generate` 与 Studio 集共用模型、比例、数量、4K、模板和参考图参数。所有工具集提供 `ai-modeling://auth/status`；Studio 集另有 `ai_modeling_auth_begin/status/wait/cancel`，begin 默认不打开窗口，wait 单次为 1–60 秒。
 
@@ -438,15 +540,15 @@ golutra-agent --cwd /absolute/path/to/project
 
 ## 重要配置与文件路径
 
-| 配置 | 含义 |
-| --- | --- |
-| `AI_MODELING_PROFILE` | 凭据 profile；默认读取本地 `active_profile`，否则 `default` |
-| `AI_MODELING_DATA_DIR` | 任务库、设置、输入与转换缓存目录 |
-| `AI_MODELING_OUTPUT_DIR` | 可选交付根限制，不是兼容 CLI 的默认 `--out` |
-| `AI_MODELING_INPUT_ROOTS` | 可选输入目录白名单；macOS/Linux 用 `:`，Windows 用 `;` 分隔 |
-| `AI_MODELING_BROWSER_EXECUTABLE` / `AI_MODELING_BROWSER_CDP_ENDPOINT` | 浏览器程序或显式本机调试连接 |
-| `AI_MODELING_BLENDER` / `AI_MODELING_FFMPEG` | 可选本地程序；未设置时查找 PATH 中的 `blender` / `ffmpeg` |
-| `AI_MODELING_EXPERIMENTAL_MESH_EDIT=1` | 在 full MCP 工具集中启用实验性 `ai_modeling_mesh_edit` |
+| 配置                                                                  | 含义                                                        |
+| --------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `AI_MODELING_PROFILE`                                                 | 凭据 profile；默认读取本地 `active_profile`，否则 `default` |
+| `AI_MODELING_DATA_DIR`                                                | 任务库、设置、输入与转换缓存目录                            |
+| `AI_MODELING_OUTPUT_DIR`                                              | 可选交付根限制，不是兼容 CLI 的默认 `--out`                 |
+| `AI_MODELING_INPUT_ROOTS`                                             | 可选输入目录白名单；macOS/Linux 用 `:`，Windows 用 `;` 分隔 |
+| `AI_MODELING_BROWSER_EXECUTABLE` / `AI_MODELING_BROWSER_CDP_ENDPOINT` | 浏览器程序或显式本机调试连接                                |
+| `AI_MODELING_BLENDER` / `AI_MODELING_FFMPEG`                          | 可选本地程序；未设置时查找 PATH 中的 `blender` / `ffmpeg`   |
+| `AI_MODELING_EXPERIMENTAL_MESH_EDIT=1`                                | 在 full MCP 工具集中启用实验性 `ai_modeling_mesh_edit`      |
 
 默认业务数据目录：macOS 为用户主目录下的 `Library/Application Support/ai-modeling`；Linux 为 `XDG_DATA_HOME/ai-modeling`，未设置时使用 `~/.local/share/ai-modeling`；Windows 为 `%LOCALAPPDATA%/ai-modeling`，未设置时使用用户主目录下的 `AppData/Local/ai-modeling`。`AI_MODELING_DATA_DIR` 可覆盖业务数据位置。相对环境路径基于进程工作目录，MCP 中宜使用绝对路径。
 
@@ -481,7 +583,9 @@ node --env-file=.env dist/cli/main.js mcp --toolset studio
 
 ## 费用、任务与恢复
 
-提交前检查有效报价；普通任务价格未知或过期时停止。`--max-credits` 是逐步估算门槛，不是整条链或服务端扣费硬上限。Canvas/Lab 可变费用需要显式接受；分割、复制、贴图、UV、导出等组合步骤可能分别收费，账单未匹配不代表免费。
+提交前检查有效报价；普通任务价格未知或过期时停止。部分 Studio 生成请求可能由会员额度覆盖而正常免费，服务明确返回覆盖/免费状态时应记录为 `membership_covered`，不把它当作异常或强制扣费。缺少准确流水时仍保持 `unknown`，不能只凭余额不变、界面文案或请求类型推断会员覆盖。`--max-credits` 是逐步估算门槛，不是整条链或服务端扣费硬上限。Canvas/Lab 可变费用需要显式接受；分割、复制、贴图、UV、导出等组合步骤可能分别收费，账单未匹配不代表已确认免费。
+
+full MCP 的 `ai_modeling_usage` 按准确远端 operator 汇总账单；类型标签依次采用服务的 `operator_type`、`task_type`、`sub_type`，标签不证明任务归属。缺失或全零 operator ID 的收费列入 `errors`，不合并成虚构任务；`total_entries` 只计可识别分组。`complete:false`、未知收费或查询错误时，`total_credits` 保持 `null`。任务查询通过 `cost_lookup_error` 保留费用读取错误，后续可只读重查，不需要重新生成。
 
 当前有效审阅快照仅对 `import_model`、`modification`、`retexture_apply` 声明无数值预报价。需要这些步骤时，已获相应费用授权的调用可显式设置 `accept_variable_cost:true`；兼容处理命令使用 `-p accept_variable_cost=true`；Studio 结构化工具放在 `parameters` 内，full MCP 的对应处理工具使用顶层 `accept_variable_cost:true`。必须省略 `--max-credits` / `max_estimated_credits`，包括 0；数字阈值无法限制未知金额，会返回 `UNQUOTED_BUDGET_UNSUPPORTED`。这不是免费估算或扣费上限，不使过期快照有效，也不适用于其它未知价格。整条链会在首个上传/收费前检查这些步骤，执行各步时再验证；恢复已提交任务仍沿原身份。旧七步仿射链中从未冻结的导入/合并步骤可显式接受未知费用；已有 prepared/input/scale 冻结记录且原意图未含同意时，保留 `UNQUOTED_CONSENT_FROZEN`，不能改原身份或换请求重提，须等有效数值报价恢复。
 
@@ -518,7 +622,7 @@ ai-modeling runtime install --source-dir /path/to/studio-runtime --json
 
 这些入口不读取账号、创建任务库或提交导出；安装只读取本地文件并校验后发布缓存，`ready:true` 仅代表引擎就绪。`studio frontend-export --runtime-dir DIR` 也可直接使用指定目录。来源受 `AI_MODELING_INPUT_ROOTS` 限制，缓存位于数据目录下；损坏的现有缓存不自动覆盖。
 
-官方文件 HTTP 下载可能返回 403，可通过正常浏览器取得相同固定文件后导入。浏览器能下载不代表 CLI 自动下载可用；不要把错误页改名、放宽摘要或替换任意引擎版本。转换、网页 `export-lite` 授权与最终交付是独立阶段，费用和支持条件见[兼容说明](compatibility.md)。
+官方文件 HTTP 下载可能返回 403，可通过正常浏览器取得相同固定文件后导入。浏览器能下载不代表 CLI 自动下载可用；不要把错误页改名、放宽摘要或替换任意引擎版本。转换、网页 `export-lite` 授权与最终交付是独立阶段；先按本命令帮助检查输入、运行时和输出条件。
 
 ## 价格快照更新
 
@@ -535,9 +639,11 @@ ai-modeling pricing update \
 ai-modeling pricing status
 ```
 
-也可下载已审阅 JSON，再执行 `pricing verify FILE --sha256 SHA256 --network` 与 `pricing import FILE --sha256 SHA256 --network`。摘要须核对维护者发布值，不能用刚下载文件的自行计算值作为独立信任依据。远程更新仅接受直接 HTTPS、不跟随重定向，并核验证据；本地导入原子写入，不登录或生成素材。文件摘要匹配不代替公式审核；过期、未来日期、摘要不符或证据不可读取时保留错误，不修改期限解锁。
+也可下载已审阅 JSON，再执行 `pricing verify FILE --sha256 SHA256 --network` 与 `pricing import FILE --sha256 SHA256 --network`。摘要须核对维护者发布值，不能用刚下载文件的自行计算值作为独立信任依据。远程更新仅接受直接 HTTPS、不跟随重定向，并核验证据；本地导入原子写入，不登录或生成素材。文件摘要匹配不代替公式审核；无有效审阅、未来日期、摘要不符或证据不可读取时保留错误，不修改期限解锁。
 
-0.1.5 内置 2026-11-24 重新审阅的快照：43 个网页常量、5 个派生数值及上述 3 项无预报价操作，并联网核对 7 个官方证据文件。该快照于 2026-12-01 14:06:51 UTC 到期，仍需定期重新取证；没有直接延期旧表。升级运行包或导入新快照后，用 `pricing status` 核对实际选中版本与期限。0.1.4 及更早安装包和旧 Release 的快照保持原样，重复下载旧文件不能解决过期。缺失价格不能视为零。
+价格可以按能力单独审阅。`pricing status` 的 `global_usable` 表示通用表是否有效，`scopes.studio_h35` 单独显示普通 H3.5 生成的来源与期限；`overall_state: "partial"` 表示仅部分能力有有效报价，不能当作全表更新成功。导入可保留合法但过期的通用表并更新有效的 H3.5 审阅，不能删除或回退已有独立审阅。H3.5 的普通生成估价包含纹理基础费，详细几何、8K 和 PBR 的原价参考合计 150 积分；活动和会员覆盖仍由服务决定。此审阅不更新 Canvas、其它模型或后续贴图/导出步骤的价格；H3.5 的 `smart_poly=true` 和 `enable_image_autofix=true` 组合尚无独立计价证据，会返回未知报价。
+
+价格快照会随版本发布并设有有效期。使用 `pricing status` 检查当前版本和期限；过期、缺失或无法验证的价格不会被当作零，旧安装包不会自动获得新快照。
 
 MCP 用户保持工具入口，由运行环境维护者更新价格；已有任务仍沿原身份查询和恢复，不重新生成。
 
@@ -545,18 +651,18 @@ MCP 用户保持工具入口，由运行环境维护者更新价格；已有任�
 
 先检查 `node --version`、`ai-modeling --version`、`ai-modeling --help` 和离线 dry-run。`ai-modeling doctor --offline --json` 只检查本机条件，不读凭据、不联网、不创建运行状态。默认 `doctor --json` 还会读取凭据并联网验证会话；它不自动开始登录。用 `--feature core|render|video|frontend-export` 只将所选功能的依赖设为必要项；普通生成不因缺少 Blender/FFmpeg 而被误判不可用。
 
-| 现象或错误 | 下一步 |
-| --- | --- |
-| MCP 找不到命令、缺少依赖或 `dist` | 先确认配置选择 npm/npx、全局命令还是源码入口；检查 Node 24+、版本与客户端 PATH。归档安装要保留运行目录及依赖；源码入口必须先构建。`command` 只放可执行文件，参数放 `args`。 |
-| Skill 已导入但无法执行 | Skill 只提供操作说明；另装运行包，确认客户端允许调用 `ai-modeling`，并按原 profile 完成登录。 |
+| 现象或错误                                                                        | 下一步                                                                                                                                                                                         |
+| --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MCP 找不到命令、缺少依赖或 `dist`                                                 | 先确认配置选择 npm/npx、全局命令还是源码入口；检查 Node 24+、版本与客户端 PATH。归档安装要保留运行目录及依赖；源码入口必须先构建。`command` 只放可执行文件，参数放 `args`。                    |
+| Skill 已导入但无法执行                                                            | Skill 只提供操作说明；另装运行包，确认客户端允许调用 `ai-modeling`，并按原 profile 完成登录。                                                                                                  |
 | `CREDENTIAL_STORE_UNAVAILABLE` / `AUTH_DIRECTORY_INVALID` / `LOGIN_STATE_INVALID` | 检查[私有 JSON](#本地-json-凭据)的所有者、权限、文件类型和沙箱访问，Windows 另核 PowerShell/ACL。保留其它活跃状态，不公开文件、放宽权限或换 profile 绕过；修复后沿原请求恢复，未知写入先核对。 |
-| `BROWSER_NOT_FOUND` / `BROWSER_LOGIN_FAILED` | 核对 Chrome/Edge 绝对路径、可执行权限、可见桌面和浏览器自身网络；可使用上文备用导入。 |
-| `AUTH_REQUIRED` / `LOGIN_BROKER_UNAVAILABLE` | 在原 profile 完成或重新开始登录，再继续原业务请求；`ACCOUNT_MISMATCH` 要先恢复正确账号。 |
-| `NETWORK_ERROR` / `UPSTREAM_ERROR` / HTTP 403 | 检查代理、权限与服务；保留 `certainty` 和原回执，未知写入不重发，403 不等同于会话过期。 |
-| `PRICE_UNKNOWN` / `ESTIMATE_EXCEEDS_BUDGET` / 额度不足 | 核对完整步骤、有效报价和 Studio 网页积分；未知不是免费，预算调整需明确选择。 |
-| `OUTPUT_EXISTS` / 路径拒绝 | 使用新的空目标或已登记原位置，核对输入白名单、输出根和绝对路径，不覆盖陌生文件。 |
-| `BATCH_CHANGED` / `BATCH_IN_USE` / `BATCH_LOCK_LOST` | 保留清单和状态，核对原任务与持锁进程；锁过期不证明远端未执行，`--fresh` 不是恢复。 |
-| `LOCAL_DEPENDENCY_MISSING` / `LOCAL_MODEL_FAILED` / `LOCAL_VIDEO_FAILED` | 检查 Blender 4.5+、FFmpeg/libx264 及受支持输入；处理失败不一定是缺少程序，修复后恢复原导出。 |
-| 不支持的参数或 `needs_attention` | 依据[兼容与限制](compatibility.md)检查实际操作和产物，不能仅凭命令存在认定效果已支持。 |
+| `BROWSER_NOT_FOUND` / `BROWSER_LOGIN_FAILED`                                      | 核对 Chrome/Edge 绝对路径、可执行权限、可见桌面和浏览器自身网络；可使用上文备用导入。                                                                                                          |
+| `AUTH_REQUIRED` / `LOGIN_BROKER_UNAVAILABLE`                                      | 在原 profile 完成或重新开始登录，再继续原业务请求；`ACCOUNT_MISMATCH` 要先恢复正确账号。                                                                                                       |
+| `NETWORK_ERROR` / `UPSTREAM_ERROR` / HTTP 403                                     | 检查代理、权限与服务；保留 `certainty` 和原回执，未知写入不重发，403 不等同于会话过期。                                                                                                        |
+| `PRICE_UNKNOWN` / `ESTIMATE_EXCEEDS_BUDGET` / 额度不足                            | 核对完整步骤、有效报价和 Studio 网页积分；未知不是免费，预算调整需明确选择。                                                                                                                   |
+| `OUTPUT_EXISTS` / 路径拒绝                                                        | 使用新的空目标或已登记原位置，核对输入白名单、输出根和绝对路径，不覆盖陌生文件。                                                                                                               |
+| `BATCH_CHANGED` / `BATCH_IN_USE` / `BATCH_LOCK_LOST`                              | 保留清单和状态，核对原任务与持锁进程；锁过期不证明远端未执行，`--fresh` 不是恢复。                                                                                                             |
+| `LOCAL_DEPENDENCY_MISSING` / `LOCAL_MODEL_FAILED` / `LOCAL_VIDEO_FAILED`          | 检查 Blender 4.5+、FFmpeg/libx264 及受支持输入；处理失败不一定是缺少程序，修复后恢复原导出。                                                                                                   |
+| 不支持的参数或 `needs_attention`                                                  | 依据命令帮助检查实际输入和产物，不能仅凭命令存在认定目标效果。                                                                                                                                 |
 
 报告问题时提供版本、命令模板、错误码及是否已有回执；移除 Cookie、Token、签名 URL、账号余额、私人路径和任务库内容。开发验证与问题报告入口见[开发指南](development.md)。

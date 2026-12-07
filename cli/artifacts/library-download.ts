@@ -5,9 +5,77 @@ import { resolveDestination } from './destination.ts';
 import { download } from './download.ts';
 import { outputTarget, validateGlb } from '../../studio/files.ts';
 import { lstat } from 'node:fs/promises';
-import { array, object, TripoError } from '../../studio/contracts/errors.ts';
+import { array, errorResult, object, TripoError } from '../../studio/contracts/errors.ts';
 import type { TaskService } from '../core/service.ts';
 import { modelIO } from '../local/gltf.ts';
+import { z } from 'zod';
+
+/** Web asset-page batch export is a local orchestration of exact per-item downloads. */
+export const existingArtifactBatchSchema = z
+  .object({
+    items: z.array(existingArtifactSchema).min(1).max(100),
+    concurrency: z.number().int().min(1).max(8).default(4),
+  })
+  .strict();
+
+export async function downloadAccountArtifacts(
+  client: StudioClient,
+  service: TaskService,
+  input: unknown,
+): Promise<Record<string, unknown>> {
+  const { items, concurrency } = existingArtifactBatchSchema.parse(input);
+  const destinations = items.map((item) => item.destination_path);
+  if (new Set(destinations).size !== destinations.length)
+    throw new TripoError('INVALID_INPUT', 'Batch download destinations must be unique.');
+  const targets = new Set<string>();
+  for (const item of items) {
+    const destination = await resolveDestination(service.config.outputDir, item.destination_path);
+    const target = await outputTarget(destination.root, destination.relative);
+    // Batch destinations must also be distinct on case-insensitive filesystems.
+    // Conservatively reject case/Unicode aliases on every platform before fan-out.
+    const key = target.normalize('NFC').toLowerCase();
+    if (targets.has(key))
+      throw new TripoError('INVALID_INPUT', 'Batch download destinations resolve to the same file.');
+    targets.add(key);
+  }
+  const account = service.accountRef();
+  const bound = client.forAccount(account);
+  bound.credentials.load();
+
+  const settled: Array<Record<string, unknown> | undefined> = Array.from({ length: items.length });
+  let cursor = 0;
+  async function worker(): Promise<void> {
+    while (true) {
+      const index = cursor++;
+      if (index >= items.length) return;
+      try {
+        bound.credentials.load();
+        if (service.accountRef() !== account)
+          throw new TripoError('ACCOUNT_MISMATCH', 'The Studio account changed during the batch download.');
+        settled[index] = {
+          index,
+          status: 'succeeded',
+          result: await downloadAccountArtifact(bound, service, items[index]),
+        };
+      } catch (error) {
+        settled[index] = { index, status: 'failed', error: errorResult(error) };
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, () => worker()));
+  const rows = settled as Array<Record<string, unknown>>;
+  const succeeded = rows.filter((row) => row.status === 'succeeded').length;
+  return {
+    status: succeeded === rows.length ? 'success' : succeeded === 0 ? 'failed' : 'partial',
+    requested: rows.length,
+    succeeded,
+    failed: rows.length - succeeded,
+    items: rows,
+    ...(succeeded === rows.length
+      ? {}
+      : { next_action: 'Inspect failed items and retry only with new destination paths.' }),
+  };
+}
 
 /** 已由本CLI保存的UV候选优先通过任务恢复；网页已有候选仍走原生context只读接口。 */
 export async function downloadAccountArtifact(

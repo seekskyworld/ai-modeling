@@ -1,7 +1,7 @@
 {
   "reviewed_at": "2026-11-24T14:06:51Z",
   "expires_at": "2026-12-01T14:06:51Z",
-  "source": "Studio public frontend reviewed 2026-11-24: 43 current constants (BUU-SXu_.js); model, image, texture and retopology formulas (BseUOuqR.js); explicit zero-credit multiview/image splitting and preset/asset animation application (TI8AVkrX.js); owned-project export (CY2gkA1_.js); eligible Free Retry (Bpu-JGRC.js). The 48 numerical keys exclude ImportOwnModel, SaveSegmentation and ApplyTextureBasic. Their current upload/save chains (CKsKHJa5.js, BamXcUgI.js and Bpu-JGRC.js) submit without an advance numerical quote; only these three operations may explicitly accept unknown Studio billing while this review is current. No zero price or spending cap is implied. Estimates exclude promotions; upstream billing remains authoritative.",
+  "source": "Studio public frontend reviewed 2026-11-24: 43 constants (BUU-SXu_.js); model, image, texture and retopology formulas (BseUOuqR.js); explicit zero-credit multiview/image splitting and preset/asset animation application (TI8AVkrX.js); owned-project export (CY2gkA1_.js); eligible Free Retry (Bpu-JGRC.js). H3.5 additions reviewed 2026-11-28: Qy9e8hGF.js preserves the original 43 constants and adds payable base 30 and listed base 100; Ds7oivs-.js verifies the H3.5 formula. Estimates use the listed base and keep the original review expiry. The 50 numerical keys exclude ImportOwnModel, SaveSegmentation and ApplyTextureBasic. Their current upload/save chains (CKsKHJa5.js, BamXcUgI.js and Bpu-JGRC.js) submit without an advance numerical quote; only these three operations may explicitly accept unknown Studio billing while this review is current. No zero price or spending cap is implied. Estimates exclude promotions; upstream billing remains authoritative.",
   "credits": {
     "AICompletion": 0,
     "Completion": 5,
@@ -9,6 +9,8 @@
     "Export": 5,
     "FLUX_1_pro": 10,
     "GenerateBase": 15,
+    "GenerateBaseH35": 30,
+    "GenerateBaseH35Original": 100,
     "GenerateBaseNexus": 35,
     "GenerateBaseNexusV2": 100,
     "GenerateGenerateParts": 30,
@@ -80,7 +82,46 @@
     {
       "url": "https://tripo-webapp-assets.tripo3d.ai/studio-prod/_nuxt/BamXcUgI.js",
       "sha256": "074660e49bb0277e68da0653330e9e0a0cfb692f6164af5367ba1dc8f7f340cd"
+    },
+    {
+      "url": "https://tripo-webapp-assets.tripo3d.ai/studio-prod/_nuxt/Qy9e8hGF.js",
+      "sha256": "9bfea307695dd26c2ca5d0477f6e57aa5825e7b5ca01f5e5cdefea2f64df0312"
+    },
+    {
+      "url": "https://tripo-webapp-assets.tripo3d.ai/studio-prod/_nuxt/Ds7oivs-.js",
+      "sha256": "e8115c0395861f209fd16de8e94fdbbf0210e4e299bab3d3488336642940a936"
     }
   ],
-  "unquoted_operations": ["import_model", "modification", "retexture_apply"]
+  "unquoted_operations": ["import_model", "modification", "retexture_apply"],
+  "scoped_reviews": {
+    "studio_h35": {
+      "reviewed_at": "2026-12-03T09:21:57Z",
+      "expires_at": "2026-12-10T09:21:57Z",
+      "source": "Studio REST H3.5 reference estimate reviewed 2026-12-03. Official Tripo-Developer/Tripo-Studio-MCP commit 23fdd151d846e18416ea3f85a9a13fa60f4d7317 credit-rules.md supplies the payable base 30, separate 2K texture base 10, detailed geometry 15, PBR 5 and 4K/8K increments 10/20; generation.md supplies version-specific controls. The older public Qy9e8hGF.js constant source, re-read with the same digest on 2026-12-03, supplies listed base 100. Current Studio main-form screenshot corroboration shows 150 listed / 80 promotional for detailed geometry, 8K and PBR. This is reference plus screenshot evidence, not verification of current webpage JavaScript, every REST request combination, membership eligibility or actual billing. Estimates use listed prices before discounts. Only this Studio REST H3.5 scope has a new deadline; the global table and Canvas review remain expired under their original dates.",
+      "credits": {
+        "StudioH35BaseOriginal": 100,
+        "StudioH35BasePayable": 30,
+        "StudioH35TextureBase": 10,
+        "StudioH35GeometryDetailed": 15,
+        "StudioH35Texture4K": 10,
+        "StudioH35Texture8K": 20,
+        "StudioH35PBR": 5,
+        "StudioH35Parts": 30
+      },
+      "evidence": [
+        {
+          "url": "https://raw.githubusercontent.com/Tripo-Developer/Tripo-Studio-MCP/23fdd151d846e18416ea3f85a9a13fa60f4d7317/skills/tripo-studio-mcp/references/credit-rules.md",
+          "sha256": "f4e20c283ea53825814e93cb1866d6b3b08e124ef4c6949eac88271c5066d5b6"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/Tripo-Developer/Tripo-Studio-MCP/23fdd151d846e18416ea3f85a9a13fa60f4d7317/skills/tripo-studio-mcp/references/generation.md",
+          "sha256": "54fd5c5e211b8219ca17dc9179f8449c0187b6a750d2de6cd7ee9ee6f2233a01"
+        },
+        {
+          "url": "https://tripo-webapp-assets.tripo3d.ai/studio-prod/_nuxt/Qy9e8hGF.js",
+          "sha256": "9bfea307695dd26c2ca5d0477f6e57aa5825e7b5ca01f5e5cdefea2f64df0312"
+        }
+      ]
+    }
+  }
 }

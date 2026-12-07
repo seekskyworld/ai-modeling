@@ -1,6 +1,7 @@
 /** 对照网页 _pBd4tHi.js 的逐节点公式；不为缺失的收费参数猜测默认值。 */
 import { array, object, text, TripoError } from '../contracts/errors.ts';
 import type { Operation } from '../contracts/types.ts';
+import { CANVAS_H35_MODEL, validateCanvasH35Parameters } from '../contracts/canvas-hd-model.ts';
 const operations: Record<string, Operation> = {
   GENERATE_IMAGE: 'image',
   GENERATE_HD_MODEL: 'model',
@@ -41,6 +42,24 @@ function imagePrice(x: Record<string, unknown>): Record<string, unknown> {
     throw new TripoError('PRICE_UNKNOWN', 'Unknown Canvas image resolution.');
   return { ...x, amount };
 }
+/** GENERATE_IMAGE registry 2026.12.01-01; validate new execution without filling saved controls. */
+function validateImageNodeParameters(x: Record<string, unknown>): void {
+  if (
+    x.amount !== undefined &&
+    (!Number.isSafeInteger(x.amount) || Number(x.amount) < 1 || Number(x.amount) > 4)
+  )
+    throw new TripoError(
+      'INVALID_INPUT',
+      'Canvas image amount must be an integer from 1 to 4.',
+      'not_submitted',
+    );
+  if (x.scale !== undefined && !['1:1', '3:4', '4:3', '16:9', '9:16'].includes(text(x.scale)))
+    throw new TripoError(
+      'INVALID_INPUT',
+      'Canvas image scale must be one of 1:1, 3:4, 4:3, 16:9 or 9:16.',
+      'not_submitted',
+    );
+}
 function modelPrice(type: string, x: Record<string, unknown>): Record<string, unknown> {
   if (type === 'GENERATE_SM_MODEL') {
     if (!['Nexus-v1.0-20260214', 'Nexus-v2.0-20260801'].includes(text(x.model_version)))
@@ -49,10 +68,11 @@ function modelPrice(type: string, x: Record<string, unknown>): Record<string, un
     return { model_version: x.model_version, quad: x.quad === true };
   }
   if (
-    !['v3.1-20260211', 'v3.0-20250812', 'v2.5-20250123'].includes(text(x.model_version)) ||
+    ![CANVAS_H35_MODEL, 'v3.1-20260211', 'v3.0-20250812', 'v2.5-20250123'].includes(text(x.model_version)) ||
     typeof x.texture !== 'boolean'
   )
     throw new TripoError('PRICE_UNKNOWN', 'Canvas HD model_version and texture must be explicit.');
+  if (x.model_version === CANVAS_H35_MODEL) validateCanvasH35Parameters(x);
   return { ...x, ...(x.texture ? { texture_quality: quality(x.texture_quality) } : {}) };
 }
 export function canvasNodeQuote(
@@ -87,7 +107,10 @@ export function canvasNodeQuote(
     }
   }
   if (!operation) throw new TripoError('PRICE_UNKNOWN', `No executable reviewed Canvas price for ${type}.`);
-  if (type === 'GENERATE_IMAGE') params = imagePrice(x);
+  if (type === 'GENERATE_IMAGE') {
+    validateImageNodeParameters(x);
+    params = imagePrice(x);
+  }
   if (operation === 'model') params = modelPrice(type, x);
   if (type === 'TEXTURE') params = { ...x, action: 'generate', texture_quality: quality(x.texture_quality) };
   if (type === 'PBR') params.action = 'pbr';

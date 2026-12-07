@@ -41,6 +41,8 @@ export function validateExecution(
 
 export async function dryRunPlan(plan: Plan, flags: Flags): Promise<Record<string, unknown>> {
   validateExecution(plan, flags);
+  const recovery = plan.steps.find((step) => step.imageOptionRecovery)?.imageOptionRecovery;
+  if (recovery) throw new TripoError('INVALID_INPUT', recovery.message, 'not_submitted');
   plan = await expandSegmentationPlan(plan, []);
   const count = validateExecution(plan, flags);
   const inputs = await validatePlanFiles(plan);

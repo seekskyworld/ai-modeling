@@ -11,7 +11,7 @@ import { canvasSaveSchema, canvasResources, callCanvas } from '../studio/api/can
 import { canvasNodeQuote } from '../studio/api/canvas-pricing.ts';
 import { PricingService } from '../studio/api/pricing.ts';
 import { reviewedPrices } from '../studio/api/reviewed-prices.ts';
-import { object } from '../studio/contracts/errors.ts';
+import { array, object } from '../studio/contracts/errors.ts';
 import { normalize } from '../studio/contracts/schemas.ts';
 import { canvasInputIssues } from '../studio/api/canvas-graph.ts';
 import { existingArtifact, existingArtifactSchema } from '../studio/api/existing-artifact.ts';
@@ -98,6 +98,160 @@ test('template creation snapshots a nonempty saved graph and stops on revision o
   await assert.rejects(callCanvas(client, spec, input), { code: 'CONTRACT_CHANGED' });
   assert.equal(creates, 1);
 });
+
+test('Canvas incremental operations and project duplication preserve the webpage opsJson contracts', async () => {
+  const requests: { method: string; body: Record<string, unknown> }[] = [];
+  const client = canvasClient((method, body) => {
+    requests.push({ method, body });
+    if (method.endsWith('/ApplyCanvasOperations')) return { canvas: { revision: '8' } };
+    if (method.endsWith('/DuplicateProject'))
+      return { project: { projectId: 'copy' }, canvas: { canvasId: 'copy-canvas' } };
+    throw new Error(`unexpected ${method}`);
+  });
+  const apply = canvasResources.find((spec) => spec.name === 'apply_operations')!;
+  const duplicate = canvasResources.find((spec) => spec.name === 'duplicate')!;
+  const ops = [
+    { type: 'add_node', target: 'node', node_type: 'generate_image', params: { amount: 1 } },
+    {
+      type: 'add_edge',
+      target: 'edge',
+      from: { node: 'node', port: 'image' },
+      to: { node: 'model', port: 'image' },
+    },
+  ];
+  await callCanvas(client, apply, {
+    canvasId: 'canvas',
+    baseRevision: '7',
+    opId: 'operation-7',
+    ops,
+    undoOf: 'operation-6',
+  });
+  await callCanvas(client, duplicate, { projectId: 'copy', name: 'Project copy', ops });
+  assert.equal(requests[0]!.method, '/tripo.canvas.api.agent.CanvasService/ApplyCanvasOperations');
+  assert.deepEqual(requests[0]!.body, {
+    canvasId: 'canvas',
+    baseRevision: '7',
+    opId: 'operation-7',
+    undoOf: 'operation-6',
+    opsJson: JSON.stringify(ops),
+  });
+  assert.equal(requests[1]!.method, '/tripo.canvas.api.agent.ProjectService/DuplicateProject');
+  assert.deepEqual(requests[1]!.body, {
+    projectId: 'copy',
+    name: 'Project copy',
+    opsJson: JSON.stringify(ops),
+  });
+});
+
+test('Canvas context combines the webpage snapshot with local Agent next-step guidance', async () => {
+  const requests: string[] = [];
+  const client = canvasClient((method) => {
+    requests.push(method);
+    if (method.endsWith('/GetCanvas'))
+      return {
+        canvas: { canvasId: 'canvas', projectId: 'project', revision: '12' },
+        nodes: [
+          { id: 'failed', type: 'NODE_TYPE_HOLY_MOLLY', nodeAssets: [] },
+          {
+            id: 'ready',
+            type: 'NODE_TYPE_GENERATE_IMAGE',
+            nodeAssets: [{ id: 'asset' }],
+          },
+        ],
+        nodeRuns: [
+          { nodeId: 'failed', status: 'NODE_STATUS_FAILED' },
+          { nodeId: 'ready', status: 'NODE_STATUS_SUCCEEDED' },
+        ],
+        edges: [{ id: 'edge' }],
+      };
+    assert.ok(method.endsWith('/ListTools'));
+    return { registryVersion: 'web-1', nodeDefinitions: [], tools: [] };
+  });
+  const spec = canvasResources.find((entry) => entry.name === 'context')!;
+  const result = object(
+    await callCanvas(client, spec, { canvasId: 'canvas', nodeIds: ['failed'], includeTools: true }),
+  );
+  assert.deepEqual(requests, [
+    '/tripo.canvas.api.agent.CanvasService/GetCanvas',
+    '/tripo.canvas.api.agent.ToolService/ListTools',
+  ]);
+  assert.deepEqual(object(result.canvas), {
+    canvas_id: 'canvas',
+    project_id: 'project',
+    revision: '12',
+    node_count: 2,
+    edge_count: 1,
+  });
+  assert.deepEqual(result.nodes, [
+    {
+      node_id: 'failed',
+      type: 'NODE_TYPE_HOLY_MOLLY',
+      name: null,
+      status: 'NODE_STATUS_FAILED',
+      asset_count: 0,
+      has_input_mount: false,
+    },
+  ]);
+  const recommendations = array(result.recommendations);
+  assert.equal(object(recommendations[0]).action, 'inspect_failure');
+  assert.equal(object(result.tools).directory_status, 'unavailable');
+  assert.equal(result.read_only, true);
+});
+
+test('Canvas duplication keeps an incomplete write receipt unknown instead of claiming a copy', async () => {
+  let writes = 0;
+  const client = canvasClient((method) => {
+    assert.ok(method.endsWith('/DuplicateProject'));
+    writes++;
+    return {};
+  });
+  const duplicate = canvasResources.find((spec) => spec.name === 'duplicate')!;
+  await assert.rejects(
+    callCanvas(client, duplicate, {
+      projectId: 'project',
+      name: 'Project copy',
+      ops: [{ type: 'add_node', target: 'node' }],
+    }),
+    (error: unknown) => {
+      assert.equal((error as { code?: string }).code, 'CONTRACT_CHANGED');
+      assert.equal((error as { certainty?: string }).certainty, 'unknown');
+      return true;
+    },
+  );
+  assert.equal(writes, 1);
+});
+
+test('Canvas batch delete mirrors webpage per-project settlement and preserves unknown items', async () => {
+  const requests: string[] = [];
+  const client = canvasClient((method, body) => {
+    assert.ok(method.endsWith('/DeleteProject'));
+    const projectId = String(body.projectId);
+    requests.push(projectId);
+    if (projectId === 'rejected') return { error: { code: 5415, message: 'service rejected' } };
+    if (projectId === 'unknown') throw new Error('connection closed before response');
+    return { deleted: true };
+  });
+  const batch = canvasResources.find((spec) => spec.name === 'delete_batch')!;
+  const result = object(await callCanvas(client, batch, { projectIds: ['kept', 'rejected', 'unknown'] }));
+  assert.deepEqual(requests.sort(), ['kept', 'rejected', 'unknown']);
+  assert.equal(result.status, 'partial');
+  assert.equal(result.requested, 3);
+  assert.equal(result.succeeded, 1);
+  assert.equal(result.failed, 1);
+  assert.equal(result.unknown, 1);
+  assert.match(String(result.next_action), /never resubmit/);
+  const items = result.items as Record<string, unknown>[];
+  assert.deepEqual(
+    items.map((item) => [item.project_id, item.status]),
+    [
+      ['kept', 'succeeded'],
+      ['rejected', 'failed'],
+      ['unknown', 'unknown'],
+    ],
+  );
+  assert.throws(() => batch.schema.parse({ projectIds: ['same', 'same'] }));
+});
+
 test('template model download preserves FBX format and rejects a mismatched or unfinished asset', async () => {
   let assetId = 'asset',
     status = 'success';

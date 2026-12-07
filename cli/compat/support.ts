@@ -201,7 +201,7 @@ function registerDocs(program: Command, ctx: CommandContext): void {
     .command('docs')
     .description('print bundled docs (default: the LLM/agent guide)')
     .option('--llm', 'print the agent-facing guide')
-    .option('--topic <name>', 'commands/<cmd>, examples/<scenario>, common-errors, or project guides')
+    .option('--topic <name>', 'commands/<cmd>, examples/<scenario>, common-errors, usage or development')
     .action(async (flags: Flags) => {
       process.stdout.write(await bundledDocs(program, text(flags.topic)));
     });

@@ -175,7 +175,9 @@ test('metadata preserves other edits and rejects an unexpected model version bef
 
 test('image deletion sends per-asset output keys, not an untyped asset_ids field', async () => {
   const bodies: Record<string, unknown>[] = [];
-  const c = client((_url, body) => {
+  const c = client((url, body) => {
+    if (url.endsWith('/get_image_asset'))
+      return { asset_id: 'image', status: 'success', output: { data: [{ key: 'output-key' }] } };
     bodies.push(body);
     return {};
   });
@@ -244,6 +246,31 @@ test('advanced operation bodies preserve the verified Studio field names', async
       assert.equal(wire.route, `/v2/studio/operation/${endpoint}`);
       for (const [key, value] of Object.entries(expected)) assert.deepEqual(wire.body[key], value);
     }
+  } finally {
+    f.jobs.close();
+    await rm(f.dir, { recursive: true, force: true });
+  }
+});
+
+test('official split_by_connectivity is explicit and never silently dropped by the Studio adapter', async () => {
+  const f = await fixture();
+  try {
+    const input = normalize('segment', {
+      project_id: 'source',
+      split_by_connectivity: true,
+    });
+    assert.equal(input.split_by_connectivity, true);
+    const job = f.jobs.prepare('test-account', 'segment-connectivity', 'segment', input, quote);
+    await assert.rejects(
+      new Operations(
+        client(() => ownProject),
+        [],
+      ).build(job),
+      {
+        code: 'STUDIO_CAPABILITY_UNAVAILABLE',
+      },
+    );
+    assert.equal(f.gateway.posts, 0);
   } finally {
     f.jobs.close();
     await rm(f.dir, { recursive: true, force: true });

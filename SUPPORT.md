@@ -13,9 +13,9 @@ Security reports must follow [SECURITY.md](SECURITY.md) through the [private vul
 | 需求 | 入口 |
 | --- | --- |
 | 安装、登录、CLI 或 MCP 配置 | [README](README.md)、[登录指南](docs/usage.md) |
-| 命令与参数 | [命令目录](docs/commands.md)、[CLI 兼容合同](docs/compatibility.md) |
-| 某功能是否支持或与官方不同 | [兼容与限制](docs/compatibility.md) |
-| 运行时、导出或可选依赖 | [运行时指南](docs/usage.md)、[前端导出](docs/compatibility.md) |
+| 命令与参数 | [命令目录](docs/commands.md) |
+| 某功能如何使用 | [使用指南](docs/usage.md) 和命令帮助 |
+| 运行时、导出或可选依赖 | [运行时指南](docs/usage.md) |
 | 测试、修复和贡献 | [验证说明](docs/development.md)、[贡献指南](CONTRIBUTING.md) |
 | 安全问题 | [安全说明](SECURITY.md)，使用私密渠道 |
 | 社区行为问题 | [行为准则](CODE_OF_CONDUCT.md)，使用私密渠道 |
@@ -55,4 +55,4 @@ ai-modeling --version
 
 维护者可以协助分析项目问题和完善文档，但不承诺固定回复时间、特定功能交付时间或历史版本维护周期。未验证的效果会继续保留为未验证，不因一个成功样本变为全面支持。
 
-官方 CLI 合同和网页行为可能变化。本项目使用 Studio 网页会话与积分，不提供官方 API 钱包额度互通保证，也不保证所有官方参数或全站条件分支已经等价。当前边界以[兼容清单](docs/compatibility.md)为准。
+官方 CLI 合同和网页行为可能变化。本项目使用 Studio 网页会话与积分；具体前置条件和错误恢复方式以[使用指南](docs/usage.md)和命令帮助为准。

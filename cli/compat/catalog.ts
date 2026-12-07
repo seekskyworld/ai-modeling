@@ -10,6 +10,7 @@ export function listModels(): Record<string, unknown>[] {
       capability: '3d-generation (text/image/multiview-to-model)',
       default: 'Nexus-v2.0-20260801',
       models: models([...new Set(Object.values(modelAliases))], modelAliases),
+      note: 'H3.5 is explicit: standard geometry defaults to 2000000 faces, detailed to 5000000, with a 20000-face minimum and no quad topology. original is a Studio alias for standard geometry. Texture engine v3.5 is selected separately.',
     },
     ...['text-to-image', 'image-to-image'].map((capability) => ({
       capability,

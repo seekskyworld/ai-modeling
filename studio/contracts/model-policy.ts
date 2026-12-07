@@ -1,6 +1,20 @@
 /** P 系列网页分支只生成几何；HD-only 设置不能透传后宣称已生效。 */
 import { text, TripoError } from './errors.ts';
 
+export const H35_MODEL = 'v3.5-20261108';
+
+/** H3.5 defaults depend on geometry quality; existing model requests retain their 8000-face default. */
+export function defaultModelFaceLimit(input: {
+  model_version?: unknown;
+  geometry_quality?: unknown;
+}): number {
+  return input.model_version === H35_MODEL
+    ? input.geometry_quality === 'detailed'
+      ? 5000000
+      : 2000000
+    : 8000;
+}
+
 export const isPSeries = (input: Record<string, unknown>): boolean =>
   /^Nexus-v[12]\./.test(text(input.model_version));
 

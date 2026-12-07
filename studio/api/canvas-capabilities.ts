@@ -79,9 +79,9 @@ export function canvasToolCoverage(input: unknown, graphTypes: readonly string[]
       ...(nodeType === 'NODE_TYPE_HOLY_MOLLY'
         ? {
             execution_parameters: { capabilities: ['holy_molly'] },
-            live_game_acceptance: 'not_completed',
+            live_game_acceptance: 'partial',
             limitation:
-              'The webpage Agent request contract is mapped: material refs, optional game node_id and explicit variable billing. Canvas CreateRun and new materials edges are not supported. Generation, modification, settled cost, original game files and playability have not completed live acceptance.',
+              'The webpage Agent request contract is mapped: material refs, optional game node_id and explicit variable billing. Live examples have verified game generation, targeted modification, exact HTML downloads and in-canvas gameplay. Downloaded HTML depends on hosted resources and is not a complete offline game bundle. Canvas CreateRun is not supported; new native materials edges remain blocked after service error 5415. Native node Stop effects, service-qualified node Retry, unresolved settlement and full dependency coverage remain unverified.',
           }
         : {}),
     };

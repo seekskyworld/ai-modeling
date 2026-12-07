@@ -7,12 +7,17 @@ import type { StudioClient } from './client.ts';
 import { WebMicroClient } from './micro-client.ts';
 import { libraryResources } from './library.ts';
 import { extraResources } from './extra-resources.ts';
+import { imageDeleteBody, imageDeleteSchema } from './image-delete.ts';
 const empty = z.object({}).strict();
 const project = z.object({ project_id: id }).strict();
 const operator = z.object({ operator_id: id }).strict();
 const asset = z.object({ asset_id: id }).strict();
 const current = project.extend({ current_operator_id: id });
-const ids = z.array(id).min(1).max(100);
+const ids = z
+  .array(id)
+  .min(1)
+  .max(100)
+  .refine((values) => new Set(values).size === values.length, 'Project IDs must be unique.');
 type Input = Record<string, unknown>;
 export interface ResourceSpec {
   name: string;
@@ -139,18 +144,12 @@ export const resources: ResourceSpec[] = [
     ...post(
       'image_delete',
       'Delete selected image outputs from your library.',
-      z
-        .object({
-          items: z
-            .array(z.object({ asset_id: id, keys: z.array(z.string().min(1)).max(100) }).strict())
-            .min(1)
-            .max(100),
-        })
-        .strict(),
+      imageDeleteSchema,
       '/v2/studio/image/batch_delete',
       false,
     ),
     destructive: true,
+    prepare: imageDeleteBody,
   },
   {
     name: 'project_get',
@@ -358,6 +357,13 @@ export async function callResource(
     return sanitize(await new WebMicroClient(client, 'community').call(spec.path(x), spec.body?.(x)));
   for (const projectId of spec.projects?.(x) ?? []) {
     const detail = object(await client.request('GET', `/v2/studio/project/detail/v3/${projectId}`));
+    client.credentials.load();
+    if (detail.id !== projectId)
+      throw new TripoError(
+        'CONTRACT_CHANGED',
+        'Project identity mismatch during mutation preflight.',
+        'not_submitted',
+      );
     if (detail.is_owner !== true && object(detail.operator).is_owner !== true)
       throw new TripoError('OWNERSHIP_REQUIRED', 'Only your own project can be modified.');
     if (detail.running_operator)

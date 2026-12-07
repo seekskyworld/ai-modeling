@@ -79,9 +79,13 @@ async function taskFixture(action: 'stop' | 'retry', existing?: string) {
       result =
         status.response === 'missing'
           ? {}
-          : action === 'stop' && status.response !== 'turn'
-            ? { runId: 'source-run', status: 'accepted' }
-            : { turnId: 'receipt-turn' };
+          : status.response === 'rejected'
+            ? { turnId: 'receipt-turn', status: 'rejected' }
+            : status.response === 'conflicting'
+              ? { turnId: 'receipt-turn', runId: 'source-run', status: 'accepted' }
+              : action === 'stop' && status.response !== 'turn'
+                ? { runId: 'source-run', status: 'accepted' }
+                : { turnId: 'receipt-turn' };
     }
     return Response.json({ error: { code: 0 }, ...result });
   });
@@ -308,7 +312,7 @@ test('retry requires explicit variable billing and preserves game acceptance aft
 
 test('unknown node receipts survive restart without replay or arbitrary same-session reconciliation', async () => {
   for (const action of ['stop', 'retry'] as const)
-    for (const response of ['lost', 'missing']) {
+    for (const response of ['lost', 'missing', 'rejected', 'conflicting']) {
       const operation = action === 'stop' ? 'canvas_node_stop' : 'canvas_node_retry';
       const f = await taskFixture(action);
       f.status.response = response;

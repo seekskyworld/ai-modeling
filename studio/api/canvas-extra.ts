@@ -9,6 +9,7 @@ import { extractionPlanSchema } from './canvas-extraction-plan.ts';
 import { answerPlanSchema } from './canvas-answer-plan.ts';
 import { turnPlanSchema } from './canvas-turn-plan.ts';
 import { turnStopPlanSchema } from './canvas-turn-stop-plan.ts';
+import { canvasContextSchema } from './canvas-context.ts';
 const empty = z.object({}).strict();
 const node = empty.extend({ nodeId: id });
 const session = empty.extend({ sessionId: id });
@@ -29,6 +30,13 @@ const spec = (
   readOnly,
 });
 export const extraCanvasResources: CanvasSpec[] = [
+  spec(
+    'context',
+    'Canvas',
+    'GetCanvas',
+    canvasContextSchema,
+    'Read one bounded Canvas snapshot and the live webpage tool directory, then return local next-step recommendations. Read-only: it never saves, starts, retries or stops a run.',
+  ),
   spec(
     'turn_plan',
     'Session',

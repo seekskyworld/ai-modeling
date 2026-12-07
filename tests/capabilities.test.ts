@@ -126,7 +126,14 @@ test('declared routes distinguish unsupported, Studio, webpage-local and mixed b
   assert.equal(get('studio frontend-export').mapping.category, 'mixed');
   assert.equal(get('studio image-crop').mapping.category, 'web_frontend_local');
   assert.equal(get('studio dcc-send').mapping.category, 'local_helper');
+  assert.equal(get('canvas share-link').mapping.category, 'mixed');
   assert.equal(get('assets list').mapping.category, 'studio_endpoint');
+  assert.equal(get('studio asset-download-batch').mapping.category, 'mixed');
+  assert.deepEqual(
+    inventory.toolsets.studio!.tools.find((tool) => tool.name === 'ai_modeling_asset_download_batch')!
+      .related_cli_commands,
+    ['studio asset-download-batch'],
+  );
   assert.equal(get('skill targets').mapping.category, 'local_helper');
   for (const spec of [...resources, ...canvasResources]) {
     const name = resources.includes(spec as (typeof resources)[number])
@@ -152,6 +159,65 @@ test('declared routes distinguish unsupported, Studio, webpage-local and mixed b
   }
 });
 
+test('task groups and filtered local jobs map to local helpers without reclassifying remote task queries', () => {
+  for (const [command, name, readOnly] of [
+    ['task groups', 'ai_modeling_task_group_list', true],
+    ['task group-set', 'ai_modeling_task_character_set', false],
+  ] as const) {
+    const tool = inventory.toolsets.studio!.tools.find((entry) => entry.name === name)!;
+    assert.ok(tool, name);
+    assert.deepEqual(tool.related_cli_commands, [command]);
+    assert.deepEqual(tool.mapping, get(command).mapping);
+    assert.equal(tool.mapping.category, 'local_helper');
+    assert.deepEqual(tool.mapping.source_refs, ['cli/core/task-groups.ts']);
+    assert.match(tool.mapping.basis, /local task-history/);
+    assert.equal(tool.mapping.declared_rpc, undefined);
+    assert.equal(tool.mapping.declared_http_method, undefined);
+    assert.equal(tool.annotations.readOnlyHint, readOnly);
+  }
+
+  const jobs = inventory.toolsets.studio!.tools.find((tool) => tool.name === 'ai_modeling_jobs_list')!;
+  assert.equal(jobs.mapping.category, 'local_helper');
+  assert.deepEqual(jobs.mapping.source_refs, ['cli/core/task-groups.ts#listTaskJobs']);
+  assert.deepEqual(jobs.related_cli_commands, ['task list']);
+  assert.match(jobs.mapping.basis, /retained local jobs/);
+  assert.match(jobs.mapping.basis, /explicit task IDs with remote status refresh/);
+  for (const field of ['character_group_id', 'kind', 'status', 'statuses', 'offset', 'limit'])
+    assert.ok(Object.hasOwn(jobs.inputSchema.properties ?? {}, field), field);
+  for (const option of ['--character-group-id <id>', '--kind <kind>', '--status <state>', '--offset <n>'])
+    assert.ok(
+      get('task list').options.some((entry) => entry.flags === option),
+      option,
+    );
+  assert.equal(get('task list').mapping.category, 'mixed');
+  assert.equal(
+    inventory.toolsets.full!.tools.find((tool) => tool.name === 'ai_modeling_task_list')!.mapping.category,
+    'mixed',
+  );
+});
+
+test('all five asset-group tools retain their CLI routes and mixed catalog/local-membership boundary', () => {
+  for (const [command, name, readOnly] of [
+    ['assets groups', 'ai_modeling_asset_group_list', true],
+    ['assets group-assets', 'ai_modeling_asset_group_assets', true],
+    ['assets group-create', 'ai_modeling_asset_group_create', false],
+    ['assets group-set', 'ai_modeling_asset_group_set', false],
+    ['assets group-rename', 'ai_modeling_asset_group_rename', false],
+  ] as const) {
+    const tool = inventory.toolsets.studio!.tools.find((entry) => entry.name === name)!;
+    assert.ok(tool, name);
+    assert.deepEqual(tool.related_cli_commands, [command]);
+    assert.deepEqual(tool.mapping, get(command).mapping);
+    assert.equal(tool.mapping.category, 'mixed');
+    assert.deepEqual(tool.mapping.source_refs, ['cli/assets/groups.ts']);
+    assert.match(tool.mapping.basis, /Studio catalog reads plus local asset-group membership/);
+    assert.match(tool.mapping.basis, /no Studio mutation or credits/);
+    assert.equal(tool.mapping.declared_rpc, undefined);
+    assert.equal(tool.mapping.declared_http_method, undefined);
+    assert.equal(tool.annotations.readOnlyHint, readOnly);
+  }
+});
+
 test('semantic documentation links and test-source evidence identify existing exact content, never a passing run', async () => {
   const items = [...inventory.commands, ...Object.values(inventory.toolsets).flatMap((set) => set.tools)];
   const references = new Map(
@@ -164,17 +230,13 @@ test('semantic documentation links and test-source evidence identify existing ex
     const lines = content.split('\n');
     for (const match of reference.matches) assert.ok(lines[match.line - 1]!.includes(match.identifier));
   }
-  const doc = await readFile(path.join(capabilityRoot, 'docs/compatibility.md'), 'utf8');
-  const headings = [...doc.matchAll(/^## (.+)$/gm)].map((match) =>
-    match[1]!
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}_ -]/gu, '')
-      .replaceAll(' ', '-'),
-  );
+  const publicDocs = new Set(['docs/README.md', 'docs/usage.md', 'docs/commands.md', 'docs/development.md']);
   for (const link of new Set(items.flatMap((item) => item.semantic_limitations.documentation))) {
-    assert.equal(link.split('#')[0], 'docs/compatibility.md');
-    assert.ok(headings.includes(link.split('#')[1]!), link);
+    const file = link.split('#')[0]!;
+    assert.ok(publicDocs.has(file), link);
+    await stat(path.join(capabilityRoot, file));
   }
+  assert.equal(inventory.official_baseline, null);
   assert.match(inventory.scope.test_source_refs, /not assertions/);
 });
 

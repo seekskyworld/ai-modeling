@@ -60,17 +60,23 @@ function messages(value: RecordValue, turnId?: string): RecordValue[] {
   return result;
 }
 function advertisesMore(value: RecordValue, count: number): boolean {
-  const cursor = ['nextPageToken', 'next_page_token', 'nextCursor', 'next_cursor'],
-    flags = ['hasMore', 'has_more', 'haveMore', 'have_more', 'hasNext', 'has_next'],
+  const cursor = ['nextPageToken', 'next_page_token', 'nextCursor', 'next_cursor', 'nextPage', 'next_page'],
+    flags = ['hasMore', 'has_more', 'haveMore', 'have_more', 'hasNext', 'has_next', 'truncated'],
     totals = ['total', 'totalCount', 'total_count'];
   return (
-    cursor.some((key) => typeof value[key] === 'string' && text(value[key]).length > 0) ||
-    flags.some((key) => value[key] === true) ||
-    totals.some((key) => typeof value[key] === 'number' && Number(value[key]) > count)
+    cursor.some((key) => value[key] !== undefined && value[key] !== null && value[key] !== '') ||
+    flags.some((key) => value[key] !== undefined && value[key] !== false) ||
+    (value.complete !== undefined && value.complete !== true) ||
+    totals.some((key) => {
+      if (value[key] === undefined) return false;
+      const raw = value[key];
+      const total = typeof raw === 'string' && /^(?:0|[1-9]\d*)$/.test(raw) ? Number(raw) : raw;
+      return !Number.isSafeInteger(total) || total !== count;
+    })
   );
 }
 function pagination(value: RecordValue, count: number, scope: string, incomplete: string[]) {
-  if (advertisesMore(value, count) || advertisesMore(object(value.pagination), count))
+  if ([value, object(value.pagination), object(value.pageInfo)].some((page) => advertisesMore(page, count)))
     incomplete.push(`${scope}_pagination_unresolved`);
 }
 async function readDiscovery(client: CanvasClient, input: Input): Promise<Snapshot> {
@@ -170,13 +176,19 @@ function compareTurn(snapshot: Snapshot, detail: TurnDetail) {
   };
 }
 function cardInventory(entries: RecordValue[]) {
-  const counts = new Map<string, number>();
+  const counts = new Map<string | number, number>();
   for (const message of entries) {
-    const type = text(message.cardType);
-    if (type) counts.set(type, (counts.get(type) ?? 0) + 1);
+    const raw = message.cardType;
+    // Proto enums may be numeric (the observed plan card is 5). Preserve the
+    // representation, including unknown kinds; do not invent a semantic alias.
+    const type = typeof raw === 'number' && Number.isSafeInteger(raw) ? raw : text(raw);
+    if (type !== '') counts.set(type, (counts.get(type) ?? 0) + 1);
   }
   return [...counts]
-    .sort(([left], [right]) => left.localeCompare(right))
+    .sort(
+      ([left], [right]) =>
+        String(left).localeCompare(String(right)) || (typeof left).localeCompare(typeof right),
+    )
     .map(([type, count]) => ({ type, count }));
 }
 

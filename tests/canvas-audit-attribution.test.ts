@@ -597,6 +597,110 @@ test('HD and texture model originals require their node-specific filename and ma
 
 const texturedHdUrl = (directoryNodeId = 'game', filenameNodeId = directoryNodeId) =>
   `${storageOrigin}/tripo-studio/20260101/${identities[directoryNodeId]!.task}/tripo_model_${identities[filenameNodeId]!.task}_meshopt.glb`;
+const pbrHdUrl = (directoryNodeId = 'game', filenameNodeId = directoryNodeId) =>
+  `${storageOrigin}/tripo-studio/20260101/${identities[directoryNodeId]!.task}/tripo_pbr_model_${identities[filenameNodeId]!.task}_meshopt.glb`;
+
+test('PBR HD originals prove the selected generation through the exact task directory and filename', async () => {
+  const f = modelFixture('hd', pbrHdUrl());
+  const result = object(
+    await auditCanvas(f.client, {
+      ...request,
+      expect: [{ nodeId: 'game', kind: 'model', assetIds: ['html'] }],
+    }),
+  );
+  assert.equal(object(node(result).run_attribution).status, 'verified');
+  assert.equal(object(node(result).current_selection_association).status, 'verified');
+  assert.deepEqual(object(node(result).turn_attribution), {
+    status: 'verified',
+    scope: 'selected_generated_output',
+    source: 'studio_execution_object',
+    evidence: 'generate_hd_model_task_path',
+    reason: null,
+    turn_id: 'turn',
+    run_id: 'run-game',
+    step_id: identities.game!.step,
+    task_id: identities.game!.task,
+    asset_id: 'html',
+  });
+  assert.equal(object(result.scope).turn_artifact_attribution, 'verified');
+  assert.equal(object(result.acceptance).status, 'needs_review');
+  assert.equal(object(result.acceptance).requirements_met, null);
+  assert.equal(object(result.acceptance).bytes_verified, false);
+});
+
+test('PBR HD proof rejects foreign task directories, operator filenames and lookalike prefixes', async () => {
+  for (const url of [
+    pbrHdUrl('previous', 'game'),
+    pbrHdUrl('game', 'previous'),
+    pbrHdUrl('previous'),
+    pbrHdUrl().replace(`/${identities.game!.task}/`, `/${identities.game!.step}/`),
+    pbrHdUrl().replace('tripo_pbr_model_', 'tripo_pbr_model_preview_'),
+    pbrHdUrl().replace('tripo_pbr_model_', 'preview_tripo_pbr_model_'),
+    pbrHdUrl().replace('tripo_pbr_model_', 'tripo_pbr_'),
+    pbrHdUrl().replace('_meshopt.glb', '.glb'),
+    pbrHdUrl().replace('_meshopt.glb', '_meshopt.glb.bak'),
+    pbrHdUrl().replace('/tripo-studio/', '/unverified/'),
+    pbrHdUrl().replace('/20260101/', '/date/'),
+    pbrHdUrl().replace(storageOrigin, 'https://cdn.example'),
+    `${pbrHdUrl('previous')}?taskId=${identities.game!.task}`,
+  ]) {
+    const f = modelFixture('hd', url);
+    const result = object(await auditCanvas(f.client, { ...request, expect: [] }));
+    assert.equal(object(node(result).run_attribution).status, 'verified');
+    assert.equal(object(node(result).current_selection_association).status, 'verified');
+    assert.equal(object(node(result).turn_attribution).status, 'unknown', url);
+    assert.equal(object(result.scope).turn_artifact_attribution, 'unknown');
+  }
+});
+
+test('PBR HD filenames do not prove another node type or an unverified asset source, kind or role', async () => {
+  for (const nodeType of [
+    'NODE_TYPE_TEXTURE',
+    'NODE_TYPE_PBR',
+    'NODE_TYPE_RETOPOLOGY',
+    'NODE_TYPE_GENERATE_SM_MODEL',
+    'NODE_TYPE_RIGGING',
+    'NODE_TYPE_SMART_UV',
+  ]) {
+    const f = modelFixture('hd', pbrHdUrl(), (method, response) => {
+      if (method === 'GetCanvas') node(response).type = nodeType;
+    });
+    const result = object(await auditCanvas(f.client, { ...request, expect: [] }));
+    assert.equal(object(node(result).turn_attribution).status, 'unknown', nodeType);
+    assert.equal(object(node(result).turn_attribution).reason, 'asset_task_identity_unverified', nodeType);
+  }
+  for (const [field, value] of [
+    ['kind', 'ASSET_KIND_IMAGE'],
+    ['source', 'ASSET_SOURCE_UPLOAD'],
+    ['role', 'ASSET_ROLE_CANDIDATE'],
+    ['role', 'ASSET_ROLE_SUPERSEDED'],
+  ]) {
+    const f = modelFixture('hd', pbrHdUrl(), (method, response) => {
+      if (method === 'ListNodesAssets') asset(response)[field!] = value;
+    });
+    const result = object(await auditCanvas(f.client, { ...request, expect: [] }));
+    assert.equal(object(node(result).turn_attribution).status, 'unknown', field);
+  }
+});
+
+test('PBR HD original filenames cannot override a step or output belonging to another node', async () => {
+  for (const mode of ['step-node', 'asset-node']) {
+    const f = modelFixture('hd', pbrHdUrl(), (method, response) => {
+      if (mode === 'step-node' && method === 'GetRun') step(response).nodeId = 'other';
+      if (mode === 'asset-node' && method === 'ListNodesAssets') asset(response).nodeId = 'other';
+    });
+    await assert.rejects(auditCanvas(f.client, { ...request, expect: [] }), { code: 'CONTRACT_CHANGED' });
+  }
+});
+
+test('a direct Canvas PBR HD result without a requested turn remains unverified for chat-turn attribution', async () => {
+  const f = modelFixture('hd', pbrHdUrl());
+  const result = object(await auditCanvas(f.client, { ...request, turnId: undefined, expect: [] }));
+  assert.equal(object(node(result).turn_attribution).status, 'unknown');
+  assert.equal(object(node(result).turn_attribution).reason, 'turn_not_requested');
+  assert.equal(object(result.scope).turn_artifact_attribution, 'unknown');
+  assert.equal(f.calls.filter((call) => call.method === 'GetRun').length, 0);
+});
 
 test('textured HD originals prove generation with the exact observed model filename', async () => {
   const f = modelFixture('hd', texturedHdUrl(), (method, response) => {

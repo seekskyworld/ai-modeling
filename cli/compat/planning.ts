@@ -104,6 +104,8 @@ export interface PlannedStep {
   imageOutputFormat?: ImageOutputFormat;
   imageSize?: ImageSizeRequirement;
   imageBackground?: ImageBackground;
+  /** 本轮新增图片校验只允许恢复已提交的旧归一化输入；不能作为新任务执行。 */
+  imageOptionRecovery?: { requestId: string; message: string };
   genericAnimation?: string;
   chainIndex?: number;
   imageReferences?: ImageReferenceBinding[];
@@ -141,6 +143,9 @@ export const modelAliases: Record<string, string> = {
   p1: 'Nexus-v1.0-20260214',
   'p1.0': 'Nexus-v1.0-20260214',
   'p1-20260311': 'Nexus-v1.0-20260214',
+  'tripo-v3.5': 'v3.5-20261108',
+  'v3.5': 'v3.5-20261108',
+  'h3.5': 'v3.5-20261108',
   'tripo-v3.1': 'v3.1-20260211',
   'v3.1': 'v3.1-20260211',
   'h3.1': 'v3.1-20260211',
@@ -332,6 +337,36 @@ function imageBackgroundRequirement(
   warnings.push(imageBackgroundWarning);
   return { imageBackground };
 }
+function normalizeImageAlias(
+  input: Record<string, unknown>,
+  alias: string,
+  target: string,
+  reject: (message: string) => void,
+): void {
+  const value = input[alias];
+  if (value === undefined) return;
+  if (input[target] !== undefined && input[target] !== value)
+    reject(`Image ${target} conflicts with ${alias}.`);
+  input[target] = value;
+  delete input[alias];
+}
+function normalizeImageOptions(
+  name: string,
+  x: Record<string, unknown>,
+  flags: Flags,
+): Pick<PlannedStep, 'imageOptionRecovery'> {
+  let imageOptionRecovery: PlannedStep['imageOptionRecovery'];
+  const reject = (message: string): void => {
+    if (!text(flags.requestId) || flags.dryRun)
+      throw new TripoError('INVALID_INPUT', message, 'not_submitted');
+    // 只重建这三个新增拒绝之前的归一化结果；运行器必须先证明原回执存在。
+    imageOptionRecovery ??= { requestId: text(flags.requestId), message };
+  };
+  if (flags.editBase && name !== 'image-to-image') reject('edit-base requires an input image.');
+  normalizeImageAlias(x, 'aspect_ratio', 'scale', reject);
+  normalizeImageAlias(x, 'template', 'template_name', reject);
+  return imageOptionRecovery ? { imageOptionRecovery } : {};
+}
 function imageGeneration(
   name: string,
   inputs: string[],
@@ -350,13 +385,8 @@ function imageGeneration(
   const warnings = applyImagePolicy(x, text(x.model_version) || DEFAULT_IMAGE_MODEL);
   const background = imageBackgroundRequirement(x, warnings);
   const requirements = imageOutputRequirement(x, warnings);
-  if (x.aspect_ratio !== undefined) {
-    x.scale = x.aspect_ratio;
-    delete x.aspect_ratio;
-  }
+  const options = normalizeImageOptions(name, x, flags);
   const pixels = imagePixelRequirement(x, text(x.model_version) || DEFAULT_IMAGE_MODEL, warnings);
-  if (x.template) x.template_name = x.template;
-  delete x.template;
   const references =
     name === 'image-to-image' ? planImageReferences(inputs, Boolean(flags.editBase)) : undefined;
   if (name === 'text-to-image') {
@@ -381,6 +411,7 @@ function imageGeneration(
     ...pixels,
     ...background,
     warnings,
+    ...options,
     ...(references ? { imageReferences: references.bindings } : {}),
   };
 }

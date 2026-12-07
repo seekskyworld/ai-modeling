@@ -227,6 +227,11 @@ for (const hint of [
   { have_more: true },
   { total: 8 },
   { pagination: { next_cursor: 'more' } },
+  { truncated: true },
+  { complete: false },
+  { pageInfo: { hasNext: true } },
+  { nextPage: 2 },
+  { pagination: { totalCount: '8' } },
 ]) {
   test(`advertised pagination ${Object.keys(hint)[0]} remains unresolved without invented requests`, async () => {
     const { result, calls } = await inspect(({ method, result }) => {
@@ -239,6 +244,43 @@ for (const hint of [
     assert.equal(calls.length, 4);
   });
 }
+
+test('explicit truncation in a turn detail prevents a matching partial history from passing', async () => {
+  const { result } = await inspect(({ method, body, result }) => {
+    if (method === 'GetTurnDetail' && body.turnId === 'turn-0') result.pageInfo = { complete: false };
+  });
+  assert.equal(result.incomplete, true);
+  assert.equal(result.observed_history_consistent, null);
+  assert.equal(result.history_complete, null);
+  assert.deepEqual(result.incomplete_reasons, ['turn:turn-0_pagination_unresolved']);
+});
+
+test('history preserves observed numeric card types, including the verified plan enum and unknown kinds', async () => {
+  const types = [5, 0, 987, -1, '5', 'CARD_TYPE_PLAN_STEPS', 'CARD_TYPE_FUTURE'];
+  const f = fixture(undefined, 1, types.length);
+  for (const [index, type] of types.entries())
+    Object.assign(f.details[0]!.messages[index]!, { cardType: type });
+  const result = object(await inspectCanvasSessionHistory(f.client, input));
+  assert.equal(result.observed_history_consistent, true);
+  assert.equal(result.history_complete, null);
+  const inventory = array(result.session_card_types).map(object);
+  assert.equal(inventory.length, types.length);
+  for (const type of types)
+    assert.deepEqual(
+      inventory.find((card) => card.type === type),
+      { type, count: 1 },
+    );
+});
+
+test('explicit pagination end markers do not prove retention completeness or block observed consistency', async () => {
+  const { result } = await inspect(({ method, result }) => {
+    if (method === 'GetSession')
+      result.pageInfo = { totalCount: '6', complete: true, truncated: false, nextPageToken: '' };
+  });
+  assert.equal(result.incomplete, false);
+  assert.equal(result.observed_history_consistent, true);
+  assert.equal(result.history_complete, null);
+});
 
 test('local discovery limits do not silently truncate returned histories or launch partial detail fanout', async () => {
   for (const options of [{ maxTurns: 1 }, { maxMessages: 5 }]) {

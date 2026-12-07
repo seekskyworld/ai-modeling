@@ -32,6 +32,7 @@ export const segmentAction = z.discriminatedUnion('action', [
     .object({ action: z.literal('select'), labels: z.array(segmentLabel).max(256), mode: selectionMode })
     .strict(),
   z.object({ action: z.literal('pick'), ray, mode: selectionMode }).strict(),
+  z.object({ action: z.literal('add_part'), name: partName.optional() }).strict(),
   z.object({ action: z.literal('paint'), ...faceSelection, label: segmentLabel }).strict(),
   z
     .object({
@@ -44,6 +45,12 @@ export const segmentAction = z.discriminatedUnion('action', [
     .strict(),
   z.object({ action: z.literal('merge'), labels: z.array(segmentLabel).min(2).max(256).optional() }).strict(),
   z.object({ action: z.literal('split'), ...faceSelection, name: partName.optional() }).strict(),
+  z
+    .object({
+      action: z.literal('split_connectivity'),
+      mesh_names: z.array(partName).min(1).max(256).optional(),
+    })
+    .strict(),
   z.object({ action: z.literal('rename'), label: segmentLabel, name: partName }).strict(),
   z.object({ action: z.literal('undo') }).strict(),
   z.object({ action: z.literal('redo') }).strict(),
@@ -140,14 +147,21 @@ function faceVertices(mesh: SegmentMesh, faces: number[]): Set<number> {
   }
   return vertices;
 }
+function usedLabels(attributes: Record<string, Uint8Array>): Set<number> {
+  return new Set(Object.values(attributes).flatMap((values) => [...new Set(values)]));
+}
+function freeLabel(attributes: Record<string, Uint8Array>): number {
+  const used = usedLabels(attributes);
+  const label = Array.from({ length: 256 }, (_, i) => i).find((i) => !used.has(i));
+  if (label === undefined) throw new TripoError('SEGMENTATION_LIMIT', 'All 256 part labels are in use.');
+  return label;
+}
 function newPart(
   state: SegmentationFile,
   attributes: Record<string, Uint8Array>,
   requested?: string,
 ): number {
-  const used = new Set(Object.values(attributes).flatMap((values) => [...new Set(values)]));
-  const label = Array.from({ length: 256 }, (_, i) => i).find((i) => !used.has(i));
-  if (label === undefined) throw new TripoError('SEGMENTATION_LIMIT', 'All 256 part labels are in use.');
+  const label = freeLabel(attributes);
   let suffix = 0;
   const reserved = new Set([...state.reserved_names, ...Object.values(state.snapshot.part_names)]);
   while (reserved.has(`ai_modeling_part_new_${suffix}`)) suffix++;
@@ -156,6 +170,22 @@ function newPart(
   state.snapshot.part_names[label] = name;
   state.reserved_names = [...new Set([...reserved, name])];
   return label;
+}
+/** Add Part selects the first unused vertex label; painting assigns its geometry later. */
+function addEmptyPart(
+  state: SegmentationFile,
+  attributes: Record<string, Uint8Array>,
+  requested?: string,
+): number {
+  const label = freeLabel(attributes),
+    snapshot = state.snapshot;
+  if (
+    snapshot.selection.length === 1 &&
+    snapshot.selection[0] === label &&
+    (requested === undefined || requested === snapshot.part_names[label])
+  )
+    return label;
+  return newPart(state, attributes, requested);
 }
 function mergeLabels(
   snapshot: SegmentSnapshot,
@@ -170,10 +200,145 @@ function mergeLabels(
     for (let i = 0; i < values.length; i++) if (labels.includes(values[i]!)) values[i] = labels[0]!;
   snapshot.selection = [labels[0]!];
 }
+type ConnectivityComponent = { mesh: SegmentMesh; label: number; faces: number[]; vertices: Set<number> };
+
+function incidentFaces(mesh: SegmentMesh): Map<number, number[]> {
+  const result = new Map<number, number[]>();
+  for (let face = 0; face < mesh.indices.length / 3; face++)
+    for (const vertex of mesh.indices.subarray(face * 3, face * 3 + 3)) {
+      const faces = result.get(vertex) ?? [];
+      faces.push(face);
+      result.set(vertex, faces);
+    }
+  return result;
+}
+
+function meshConnectivityComponents(mesh: SegmentMesh, faceLabels: Uint8Array): ConnectivityComponent[] {
+  const byVertex = incidentFaces(mesh),
+    visited = new Uint8Array(faceLabels.length),
+    components: ConnectivityComponent[] = [];
+  for (let start = 0; start < faceLabels.length; start++) {
+    if (visited[start]) continue;
+    const label = faceLabels[start]!,
+      faces: number[] = [],
+      queue = [start];
+    visited[start] = 1;
+    for (let cursor = 0; cursor < queue.length; cursor++) {
+      const face = queue[cursor]!;
+      faces.push(face);
+      for (const vertex of mesh.indices.subarray(face * 3, face * 3 + 3))
+        for (const neighbour of byVertex.get(vertex) ?? [])
+          if (!visited[neighbour] && faceLabels[neighbour] === label) {
+            visited[neighbour] = 1;
+            queue.push(neighbour);
+          }
+    }
+    const vertices = new Set<number>();
+    for (const face of faces)
+      for (const vertex of mesh.indices.subarray(face * 3, face * 3 + 3)) vertices.add(vertex);
+    components.push({ mesh, label, faces, vertices });
+  }
+  return components;
+}
+
+function assertConnectivityBoundaries(
+  mesh: SegmentMesh,
+  faceLabels: Uint8Array,
+  components: ConnectivityComponent[],
+): void {
+  const byVertex = incidentFaces(mesh),
+    counts = new Map<number, number>();
+  for (const component of components) counts.set(component.label, (counts.get(component.label) ?? 0) + 1);
+  for (const component of components) {
+    if ((counts.get(component.label) ?? 0) <= 1) continue;
+    for (const vertex of component.vertices) {
+      const labels = new Set((byVertex.get(vertex) ?? []).map((face) => faceLabels[face]!));
+      if (labels.size > 1)
+        throw new TripoError(
+          'SEGMENTATION_CONNECTIVITY',
+          `Cannot split ${mesh.name}: a component shares vertices with another segment label. Paint or split the boundary first.`,
+          'not_submitted',
+        );
+    }
+  }
+}
+
+/**
+ * The webpage editor stores one label per vertex. Split by shared-vertex components
+ * only when the requested component has no vertex shared with another label; otherwise
+ * the browser representation cannot express the result without recolouring a neighbour.
+ */
+function connectivityComponents(
+  geometry: SegmentGeometry,
+  state: SegmentationFile,
+  meshNames?: string[],
+): ConnectivityComponent[] {
+  const selected = new Set(meshNames ?? geometry.meshes.map((mesh) => mesh.name));
+  for (const name of selected) meshByName(geometry, name);
+  const components: ConnectivityComponent[] = [];
+  for (const mesh of geometry.meshes) {
+    if (!selected.has(mesh.name)) continue;
+    const faceLabels = Buffer.from(state.part_indices[mesh.name]!, 'base64');
+    const meshComponents = meshConnectivityComponents(mesh, faceLabels);
+    assertConnectivityBoundaries(mesh, faceLabels, meshComponents);
+    components.push(...meshComponents);
+  }
+  return components;
+}
+
+function componentName(baseName: string, suffix: number): string {
+  const ending = `__component_${suffix}`;
+  const prefix = baseName.slice(0, 256 - ending.length).replace(/[\uD800-\uDBFF]$/u, '');
+  return `${prefix}${ending}`;
+}
+
+function splitConnectivity(geometry: SegmentGeometry, state: SegmentationFile, meshNames?: string[]): void {
+  const components = connectivityComponents(geometry, state, meshNames),
+    grouped = new Map<number, ConnectivityComponent[]>();
+  for (const component of components) {
+    const list = grouped.get(component.label) ?? [];
+    list.push(component);
+    grouped.set(component.label, list);
+  }
+  const attributes = attributesOf(state),
+    extra = [...grouped.values()].reduce((sum, list) => sum + Math.max(0, list.length - 1), 0),
+    used = usedLabels(attributes);
+  if (used.size + extra > 256)
+    throw new TripoError(
+      'SEGMENTATION_LIMIT',
+      'Connectivity splitting would exceed the 256-part limit.',
+      'not_submitted',
+    );
+  const planned: { component: ConnectivityComponent; name: string }[] = [],
+    reserved = new Set([...state.reserved_names, ...Object.values(state.snapshot.part_names)]);
+  for (const list of grouped.values()) {
+    if (list.length <= 1) continue;
+    const baseName = state.snapshot.part_names[list[0]!.label]!;
+    let suffix = 2;
+    for (let index = 1; index < list.length; index++) {
+      let name = componentName(baseName, suffix++);
+      while (reserved.has(name)) name = componentName(baseName, suffix++);
+      reserved.add(name);
+      planned.push({ component: list[index]!, name });
+    }
+  }
+  const created: number[] = [];
+  for (const { component, name } of planned) {
+    const label = newPart(state, attributes, name);
+    for (const vertex of component.vertices) attributes[component.mesh.name]![vertex] = label;
+    created.push(label);
+  }
+  state.snapshot.selection = created;
+  state.snapshot.attribute_indices = Object.fromEntries(
+    Object.entries(attributes).map(([name, values]) => [name, Buffer.from(values).toString('base64')]),
+  );
+}
 function mutate(geometry: SegmentGeometry, state: SegmentationFile, action: SegmentAction): void {
   const snapshot = state.snapshot,
     attributes = attributesOf(state);
-  if (action.action === 'rename') {
+  if (action.action === 'add_part') {
+    snapshot.selection = [addEmptyPart(state, attributes, action.name)];
+  } else if (action.action === 'rename') {
     assertLabel(snapshot, action.label);
     if (snapshot.part_names[action.label] !== action.name && state.reserved_names.includes(action.name))
       throw new TripoError('SEGMENTATION_NAME', 'Name is reserved by a current or previous part.');
@@ -196,6 +361,9 @@ function mutate(geometry: SegmentGeometry, state: SegmentationFile, action: Segm
     for (const mesh of meshes)
       for (const vertex of brushVertices(mesh, action.point, action.brush_size))
         attributes[mesh.name]![vertex] = label;
+  } else if (action.action === 'split_connectivity') {
+    splitConnectivity(geometry, state, action.mesh_names);
+    return;
   }
   snapshot.attribute_indices = Object.fromEntries(
     Object.entries(attributes).map(([name, values]) => [name, Buffer.from(values).toString('base64')]),

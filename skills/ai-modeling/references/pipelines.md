@@ -45,6 +45,19 @@ ai-modeling task get TASK_ID --download --out /absolute/path/to/new-output --jso
 
 按状态选择上述操作，不机械地全部执行。`task watch` 超时不取消远端任务；下载或输出冲突应保留原付费结果，修复交付条件后从同一任务继续。没有唯一任务或可靠回执的未知提交，应停止依赖步骤并报告，不能重新生成来补结果。
 
+## 部件编辑与临时预览
+
+当前未发布源码的 `studio segmentation-preview` 可只显示指定标签或当前选择。先从 `segmentation-inspect` 取得实际标签，沿用绑定同一原件的状态文件；不按部件在列表中的序号猜标签。
+
+官方兼容参数 `split_by_connectivity` 目前会在 Studio 提交前明确拒绝，因为网页请求没有可核对的对应字段。若原始 GLB 在本地，可在同一状态编辑链使用 `{"action":"split_connectivity"}` 执行网页编辑器等价的共享顶点连通分量拆分，再把状态交给 `modification` 保存；共享顶点与其它标签冲突时会保守拒绝，避免静默重染相邻面。
+
+```sh
+ai-modeling studio segmentation-preview --model-path ./original.glb --state-path ./parts.json \
+  --labels '[0,2]' --destination-path /absolute/path/to/isolated-preview.glb --json
+```
+
+也可用 `--selected-only` 替代 `--labels`，不传两者则显示全部。空选择、未知或没有面的标签会拒绝。返回的 `preview_filter` 说明显示/隐藏的标签与面数，`save_affected:false` 表示只改本地着色预览；网页保存仍使用原始模型和状态文件，不能拿预览文件覆盖源模型。MCP 用户使用当前工具集中的 `ai_modeling_segmentation_preview` 及相同字段；已安装包没有这些字段时先核对版本，不改用删除部件模拟隔离。
+
 ## Canvas Agent 交付验收
 
 本节的 `canvas audit` / `studio artifact-inspect`、`canvas session-history`、实时目录诊断、查询结果导入、参数补丁及 HolyMolly 聊天和节点 stop/retry 扩展已在 0.1.5 提供。先通过已安装程序的命令帮助或 Studio 工具发现确认，MCP 则查看客户端当前工具列表。旧 npm 0.1.4 包不包含这些新增入口；升级运行包后同时更新 Skill 或 MCP 配置并重新加载。Holy Stop、合资格原生 Retry 和其它未验收项仍保留下文的限制，不因命令已发布而宣称通过。
@@ -53,10 +66,10 @@ ai-modeling task get TASK_ID --download --out /absolute/path/to/new-output --jso
 
 用户通过 Canvas Agent 创作后，需要检查画布上的实际结果。保留本次 `canvasId`、`sessionId`、`turnId` 和明确的目标节点；不要把聊天中的“完成”、回合 `DONE` 或画布上任意已有图片当作交付证明。下面的步骤按用户目标组合，不强制生成、转换或重新创作。
 
-选择或修改节点前，用 `canvas tools`（MCP：`ai_modeling_canvas_tools`）读取当前服务目录及 `cli_support`，区分可编辑图类型、目录允许创建的类型和实际执行入口；未映射或退役节点不补造运行方法。它与离线的 `tools --toolset studio` 不同，会访问当前账号的 Canvas 目录。容量以实时 `max_canvas_nodes` 为准，本地文件结构上限不代表服务容量；`execution:mapped` 也不代表所有参数与效果已验收。
+选择或修改节点前，优先用只读 `canvas context`（MCP：`ai_modeling_canvas_context`）一次读取准确画布 revision、节点状态和当前网页目录；需要完整目录时再用 `canvas tools`（MCP：`ai_modeling_canvas_tools`）读取 `cli_support`，区分可编辑图类型、目录允许创建的类型和实际执行入口。未映射或退役节点不补造运行方法。它们与离线的 `tools --toolset studio` 不同，会访问当前账号的 Canvas 目录。容量以实时 `max_canvas_nodes` 为准，本地文件结构上限不代表服务容量；`execution:mapped` 也不代表所有参数与效果已验收。
 
 1. **核对会话与进度。** 使用原回合查询详情；`running` 时以有界 `canvas events/watch` 继续读取，保留 `after_id`。遇到 `waiting_input`，读取真实选择或确认卡，经 `answer-plan` 核对后按已有授权继续原回合。普通 `confirmation` 省略准备参数 `selectedOptionIds`，低层续答采用空 `selected_option_ids`；标签为“确认”的 `selection` 仍须传真实选项 ID，不按按钮文字判断卡型。实际续答要求原回合仍是 `WAITING_FOR_USER`，未知或变化的卡片保留阻塞。`Skip` 可能继续收费生成，取消另用 `turn-cancel`。
-2. **回读画布。** 用 `canvas audit` 检查准确画布和目标节点，按需要填写 `expect`。它读取前后快照、节点状态、连线和资产信息，只收集证据，不保存图、不批准 REVIEW 节点、不运行任务。传入回合会核对其与会话、画布的身份关系。另读 `run_attribution`（运行）、`current_selection_association`（选择）与 `turn_attribution`（生成）：旧资产可被重新选中，生成归属须有准确原件 task/step 证明。支持范围见兼容表；不把所选产物的证明推广到整图。
+2. **回读画布。** 用 `canvas audit` 检查准确画布和目标节点，按需要填写 `expect`。它读取前后快照、节点状态、连线和资产信息，只收集证据，不保存图、不批准 REVIEW 节点、不运行任务。传入回合会核对其与会话、画布的身份关系。另读 `run_attribution`（运行）、`current_selection_association`（选择）与 `turn_attribution`（生成）：旧资产可被重新选中，生成归属须有准确原件 task/step 证明。支持条件以命令帮助和当前服务返回为准；不把所选产物的证明推广到整图。
 3. **检查实际原件。** 根据返回的准确资产身份和来源类型调用 `studio asset-download`。图片或 GLB 用 `studio artifact-inspect` 解码，并按用户要求检查尺寸、面数、贴图、骨架或动作；游戏 HTML 使用下文的独立验收分支。使用返回的真实路径；已知原件摘要时传入 `expected_sha256`。读取或下载失败从同一原件恢复，不重新生成替代。
 4. **审阅并交付。** 图片实际打开查看；模型按要求用 `studio snapshot` 生成正面、侧面等视角，动作还要检查选定 clip 的多个时刻。Agent 将可见内容与用户目标逐项比较，报告通过、未通过和未检查项，以及实际文件位置与证据。机器统计不能证明人物、造型、动作或风格正确。
 

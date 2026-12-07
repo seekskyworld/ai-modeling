@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { callTool, toolMetadata } from '../cli/commands.ts';
 import { fullTools } from '../cli/compat/full-tools.ts';
 import { fullContract } from '../cli/compat/full-contract.ts';
+import { taskResult } from '../cli/compat/runtime.ts';
 import { StudioClient } from '../studio/api/client.ts';
 import { object, TripoError } from '../studio/contracts/errors.ts';
 import { fixture, quote } from './helpers.ts';
@@ -116,6 +117,125 @@ test('pending or malformed charge amounts remain unknown and grouped fulfilled c
     assert.equal(result.total_credits, null);
     assert.equal(object((result.usage as unknown[])[0]).credits_consumed, 5);
     assert.deepEqual(result.unknown, ['invalid', 'pending']);
+  } finally {
+    await f.close();
+  }
+});
+
+test('usage preserves Studio sub_type labels while retaining earlier type fields and exact billing identity', async () => {
+  const f = await setup([
+    {
+      ...charge('studio-texture', 12),
+      sub_type: 'texture_generation',
+      product_type: 'studio',
+      create_time: '2026-11-28T00:00:00Z',
+      detail: {
+        items: [{ key: 'texture.basic', unit_price: 12, quantity: 1, total_price: 12 }],
+        total_amount: 12,
+      },
+    },
+    { ...charge('studio-holy', 2), sub_type: 'holy_molly', detail: null },
+    { ...charge('studio-image', 1), sub_type: 'image_upscale', detail: null },
+    { ...charge('operator-label'), operator_type: 'native_operator', task_type: 'task', sub_type: 'sub' },
+    { ...charge('task-label'), operator_type: '', task_type: 'native_task', sub_type: 'sub' },
+    { ...charge('empty-earlier'), operator_type: null, task_type: '', sub_type: 'uv_edit' },
+    { ...charge('empty-sub'), sub_type: '' },
+    { ...charge('null-sub'), sub_type: null },
+    { ...charge('invalid-sub'), sub_type: 123 },
+  ]);
+  try {
+    const result = await f.call({});
+    assert.deepEqual(
+      (result.usage as Record<string, unknown>[]).map(({ task_id, type }) => ({ task_id, type })),
+      [
+        { task_id: 'studio-texture', type: 'texture_generation' },
+        { task_id: 'studio-holy', type: 'holy_molly' },
+        { task_id: 'studio-image', type: 'image_upscale' },
+        { task_id: 'operator-label', type: 'native_operator' },
+        { task_id: 'task-label', type: 'native_task' },
+        { task_id: 'empty-earlier', type: 'uv_edit' },
+        { task_id: 'empty-sub', type: 'studio_transaction' },
+        { task_id: 'null-sub', type: 'studio_transaction' },
+        { task_id: 'invalid-sub', type: 'studio_transaction' },
+      ],
+    );
+    assert.equal(result.task_id_namespace, 'studio_operator');
+    assert.equal(result.total_credits, 21);
+    assert.equal(result.complete, true);
+    assert.equal(object((result.usage as unknown[])[0]).created_at, '2026-11-28T00:00:00Z');
+  } finally {
+    await f.close();
+  }
+});
+
+test('zero UUID charges remain unattributed instead of merging unrelated HolyMolly and Lab executions', async () => {
+  const f = await setup([
+    { ...charge('00000000-0000-0000-0000-000000000000', 32), sub_type: 'holy_molly' },
+    { ...charge('00000000-0000-0000-0000-000000000000', 9), sub_type: 'ai_3d_lab' },
+    { ...charge('real-model-operator', 3), sub_type: 'text_to_model' },
+    { ...charge('real-model-operator', 4), sub_type: 'text_to_model' },
+    { ...charge('missing-id', 5), operator_id: null },
+  ]);
+  try {
+    const result = await f.call({});
+    assert.deepEqual(result.usage, [
+      {
+        task_id: 'real-model-operator',
+        type: 'text_to_model',
+        credits_consumed: 7,
+        created_at: null,
+      },
+    ]);
+    assert.equal(result.total_entries, 1);
+    assert.equal(result.returned_entries, 1);
+    assert.equal(result.total_credits, null);
+    assert.equal(result.complete, false);
+    assert.equal(result.truncated, false);
+    const errors = result.errors as { task_id: string; error: { code: string } }[];
+    assert.equal(errors.length, 3);
+    assert.ok(errors.every((entry) => entry.task_id === '' && entry.error.code === 'BILLING_ID_MISSING'));
+  } finally {
+    await f.close();
+  }
+});
+
+test('a completed task exposes a failed billing read through task status and selected usage without resubmission', async () => {
+  const f = await setup();
+  let failLookup = true;
+  Object.assign(f.gateway, {
+    cost: async () => {
+      if (failLookup) throw new TripoError('BILLING_HISTORY_CHANGED', 'The read snapshot changed.', 'read');
+      return {
+        credits: 4,
+        source: 'studio_transaction',
+        status: 'fulfilled',
+        observed_at: new Date().toISOString(),
+      };
+    },
+  });
+  try {
+    const job = f.jobs.prepare('test-account', 'completed-image-billing', 'image', {}, quote);
+    f.jobs.update(job.job_id, 'submitted', { remote_ids: { asset_id: 'exact-image' } });
+    f.jobs.update(job.job_id, 'succeeded', { progress: 100 });
+    const current = await f.service.get(job.job_id);
+    assert.equal(current.state, 'succeeded');
+    assert.equal(object(current.cost_lookup_error).code, 'BILLING_HISTORY_CHANGED');
+    assert.deepEqual(taskResult(current).cost_lookup_error, current.cost_lookup_error);
+
+    const result = await f.call({ task_ids: [job.job_id] });
+    assert.equal(result.total_credits, null);
+    assert.equal(result.complete, false);
+    assert.deepEqual(result.unknown, [job.job_id]);
+    assert.deepEqual(result.errors, [{ task_id: job.job_id, error: current.cost_lookup_error }]);
+    assert.equal(f.gateway.posts, 0);
+
+    failLookup = false;
+    const recovered = await f.call({ task_ids: [job.job_id] });
+    assert.equal(recovered.total_credits, 4);
+    assert.equal(recovered.complete, true);
+    assert.deepEqual(recovered.errors, []);
+    assert.deepEqual(recovered.unknown, []);
+    assert.equal(f.gateway.posts, 0);
   } finally {
     await f.close();
   }

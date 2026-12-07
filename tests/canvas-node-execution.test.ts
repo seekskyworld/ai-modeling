@@ -188,6 +188,34 @@ test('the Stop run receipt does not relax the unverified Retry turn receipt cont
   assert.equal(writes(f.calls).length, 1);
 });
 
+test('Retry cannot accept a contradictory acknowledgment or ambiguous run and turn receipt', async () => {
+  for (const receipt of [
+    { turnId: 'control-turn', status: 'rejected' },
+    { turnId: 'control-turn', status: 'unknown' },
+    { turnId: 'control-turn', status: 0 },
+    { turnId: 'control-turn', runId: 'source-run', status: 'accepted' },
+  ]) {
+    const f = await prepared('retry', (method, result) => {
+      if (method === 'RetryNodeExecution') Object.assign(result, receipt);
+    });
+    await assert.rejects(submitCanvasNodeExecution(f.client, job(f.ready), 'retry', validClaim), {
+      code: 'CONTRACT_CHANGED',
+      certainty: 'unknown',
+    });
+    assert.equal(writes(f.calls).length, 1);
+  }
+});
+
+test('an accepted Retry turn is retained as an identity without inferring completion', async () => {
+  const f = await prepared('retry', (method, result) => {
+    if (method === 'RetryNodeExecution') result.status = 'accepted';
+  });
+  assert.deepEqual(await submitCanvasNodeExecution(f.client, job(f.ready), 'retry', validClaim), {
+    remote_ids: { task_id: 'control-turn' },
+  });
+  assert.equal(writes(f.calls).length, 1);
+});
+
 test('missing exact input and unaccepted retry billing stop before any network request', async () => {
   for (const field of ['canvas_id', 'node_id', 'expected_run_id', 'revision']) {
     const f = fixture();

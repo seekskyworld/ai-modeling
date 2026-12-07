@@ -73,7 +73,9 @@ test('unquoted review declarations are restricted, unique and cannot contradict 
 test('a current bundled review exposes numeric coverage and explicitly unknown audited operations', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse(reviewedPrices.reviewed_at) });
   const status = pricingSnapshotStatus(reviewedPrices);
-  assert.equal(status.price_key_count, 48);
+  assert.equal(status.price_key_count, 50);
+  assert.equal(reviewedPrices.credits.GenerateBaseH35, 30);
+  assert.equal(reviewedPrices.credits.GenerateBaseH35Original, 100);
   assert.deepEqual(status.unquoted_operations, [...unquotedOperations]);
   for (const key of ['ImportOwnModel', 'SaveSegmentation', 'ApplyTextureBasic'])
     assert.equal(Object.hasOwn(reviewedPrices.credits, key), false);

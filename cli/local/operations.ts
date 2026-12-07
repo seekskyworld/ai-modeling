@@ -23,6 +23,7 @@ import {
 } from './preview-options.ts';
 import { inspectPreviewModel } from './preview-model.ts';
 import { canvasEditOperations } from './canvas-edit.ts';
+import { canvasDuplicateOperations } from './canvas-duplicate.ts';
 import { dccOperations } from './dcc.ts';
 import { brushOperations } from './brush.ts';
 import { brushPaintOperations } from './brush-paint.ts';
@@ -361,6 +362,7 @@ export const localOperations: LocalSpec[] = [
     run: async (config, input) => await inspectArtifact(input, config.inputRoots),
   },
   ...canvasEditOperations,
+  ...canvasDuplicateOperations,
   ...dccOperations,
   ...brushOperations,
   ...brushPaintOperations,

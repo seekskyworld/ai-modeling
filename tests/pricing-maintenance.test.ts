@@ -26,6 +26,15 @@ function snapshot(clock = now): PriceSnapshot {
     source: 'Synthetic reviewed pricing fixture',
     credits: { GenerateBase: 10 },
     evidence: [{ url: evidenceUrl, sha256: digest(source) }],
+    scoped_reviews: {
+      studio_h35: {
+        reviewed_at: new Date(clock).toISOString(),
+        expires_at: new Date(clock + 7 * 86400000).toISOString(),
+        source: 'Synthetic H3.5 review fixture',
+        credits: { StudioH35BaseOriginal: 100 },
+        evidence: [{ url: evidenceUrl, sha256: digest(source) }],
+      },
+    },
   };
 }
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value));
